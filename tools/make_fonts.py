@@ -16,6 +16,8 @@ OUT = os.path.join(ROOT, "cs2_desk_stats_cyd", "fonts.h")
 
 UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 DIGITS = "0123456789"
+# Song titles / artists: printable ASCII plus Latin-1 accents (é, ñ, ü...)
+TEXT = "".join(chr(c) for c in range(0x20, 0x7F)) + "".join(chr(c) for c in range(0xA1, 0x100))
 
 # name, ttf, pixel size, characters
 FONTS = [
@@ -24,11 +26,14 @@ FONTS = [
     ("FONT_LABEL",     SEMI, 10,  UPPER + DIGITS + " /.-:·"),
     ("FONT_SMALL",     SEMI, 11,  UPPER + DIGITS + " /.-:"),
     ("FONT_SMALL_B",   BOLD, 11,  UPPER + DIGITS + " "),
-    ("FONT_SCORE",     BOLD, 13,  "CT: " + DIGITS),
+    ("FONT_BOLD13",    BOLD, 13,  UPPER + DIGITS + " :-/"),
     ("FONT_TAKE",      BOLD, 120, DIGITS),
     ("FONT_ACE",       BOLD, 104, "ACE"),
     ("FONT_TAKELABEL", BOLD, 22,  UPPER + " "),
     ("FONT_CAPTION",   SEMI, 13,  UPPER + DIGITS + " ·"),
+    ("FONT_TITLE",     BOLD, 22,  TEXT),
+    ("FONT_ARTIST",    SEMI, 13,  TEXT),
+    ("FONT_ALBUM",     SEMI, 11,  TEXT),
 ]
 
 

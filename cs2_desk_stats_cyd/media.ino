@@ -1,0 +1,161 @@
+// ------------------------- Media app -------------------------
+// The Windows companion app reports what's playing and picks up control taps:
+//   POST /media      {"token","title","artist","album","playing","position","duration"}  (ms)
+//   GET  /media/cmd?token=...  ->  {"cmd":"playpause" | "next" | "previous" | ""}
+// Album art isn't sent yet; a placeholder square stands in for it.
+
+const uint16_t C_ARTIST  = RGB(185, 189, 195);
+const uint16_t C_ARTBOX  = RGB(28, 32, 38);
+
+bool mediaConnected() {
+  return media.lastUpdate && millis() - media.lastUpdate < MEDIA_STALE_MS;
+}
+
+uint32_t mediaPosition() {
+  uint32_t pos = media.posMs + (media.playing ? millis() - media.posAt : 0);
+  return media.durMs ? min(pos, media.durMs) : pos;
+}
+
+void handleMediaPost() {
+  if (!server.hasArg("plain")) { server.send(400, "text/plain", "no body"); return; }
+  JsonDocument doc;
+  if (deserializeJson(doc, server.arg("plain"))) { server.send(400, "text/plain", "bad json"); return; }
+  if (strcmp(doc["token"] | "", AUTH_TOKEN) != 0) { server.send(403, "text/plain", "bad token"); return; }
+  server.send(200, "text/plain", "ok");
+
+  media.title   = doc["title"]  | "";
+  media.artist  = doc["artist"] | "";
+  media.album   = doc["album"]  | "";
+  media.playing = doc["playing"] | false;
+  media.posMs   = doc["position"] | 0;
+  media.durMs   = doc["duration"] | 0;
+  media.posAt   = millis();
+  media.lastUpdate = millis();
+  if (app == APP_MEDIA) dirty = true;
+}
+
+void handleMediaCmd() {
+  if (server.arg("token") != AUTH_TOKEN) { server.send(403, "text/plain", "bad token"); return; }
+  media.lastUpdate = millis();  // polling counts as being connected
+  server.send(200, "application/json", "{\"cmd\":\"" + media.pendingCmd + "\"}");
+  media.pendingCmd = "";
+}
+
+// ---- Text fitting for song titles ----
+// Drops characters (whole UTF-8 sequences) until text + "..." fits in width
+String ellipsize(TFT_eSPI* g, String t, float width) {
+  if (textWidth(g, t) <= width) return t;
+  while (t.length() && textWidth(g, t + "...") > width) {
+    int i = t.length() - 1;
+    while (i > 0 && (t[i] & 0xC0) == 0x80) i--;  // back up to the start of the character
+    t.remove(i);
+    t.trim();
+  }
+  return t + "...";
+}
+
+// Word-wraps into at most maxLines lines; the last one gets "..." if cut. Returns line count.
+int wrapText(TFT_eSPI* g, const String& t, float width, int maxLines, String* lines) {
+  int n = 0;
+  String rest = t;
+  rest.trim();
+  while (rest.length() && n < maxLines) {
+    if (n == maxLines - 1 || textWidth(g, rest) <= width) {
+      lines[n++] = ellipsize(g, rest, width);
+      break;
+    }
+    // longest run of whole words that fits
+    int cut = -1;
+    for (int i = 0; i < (int)rest.length(); i++) {
+      if (rest[i] == ' ' && textWidth(g, rest.substring(0, i)) <= width) cut = i;
+    }
+    if (cut <= 0) { lines[n++] = ellipsize(g, rest, width); break; }  // one long word
+    lines[n++] = rest.substring(0, cut);
+    rest = rest.substring(cut + 1);
+    rest.trim();
+  }
+  return n;
+}
+
+String clockTime(uint32_t ms) {
+  uint32_t secs = ms / 1000;
+  char buf[12];
+  snprintf(buf, sizeof(buf), "%lu:%02lu", (unsigned long)(secs / 60), (unsigned long)(secs % 60));
+  return buf;
+}
+
+// ---- Screens ----
+void drawMediaIdle(TFT_eSPI* g) {
+  iconRing(g, 160, 92, 22, C_APP_MEDIA);
+  g->drawWideLine(154, 81, 154, 103, 2, C_APP_MEDIA, C_BG);
+  g->drawWideLine(154, 103, 171, 92, 2, C_APP_MEDIA, C_BG);
+  g->drawWideLine(171, 92, 154, 81, 2, C_APP_MEDIA, C_BG);
+  useFont(g, FONT_TAKELABEL);
+  drawCentered(g, "NOTHING PLAYING", W / 2, 150, C_TEXT, C_BG, 3);
+  useFont(g, FONT_CAPTION);
+  drawCentered(g, mediaConnected() ? "PLAY SOMETHING ON YOUR PC" : "CONNECT THE PC COMPANION APP",
+               W / 2, 170, C_DIM, C_BG, 2);
+}
+
+void drawMedia(TFT_eSPI* g) {
+  g->fillRect(0, 0, W, H, C_BG);
+  if (!mediaConnected() || media.title.length() == 0) { drawMediaIdle(g); return; }
+
+  // Album art stand-in
+  g->fillSmoothRoundRect(16, 16, 120, 120, 6, C_ARTBOX, C_BG);
+  iconRing(g, 76, 76, 14, C_OUTLINE);
+
+  // Title (up to two lines), artist, album
+  const int TX = 150, TW = 154;
+  String lines[2];
+  useFont(g, FONT_TITLE);
+  int n = wrapText(g, media.title, TW, 2, lines);
+  for (int i = 0; i < n; i++) drawText(g, lines[i], TX, 40 + i * 22, C_TEXT, C_BG);
+  int y = n > 1 ? 82 : 60;
+  useFont(g, FONT_ARTIST);
+  drawText(g, ellipsize(g, media.artist, TW), TX, y, C_ARTIST, C_BG);
+  useFont(g, FONT_ALBUM);
+  drawText(g, ellipsize(g, media.album, TW), TX, y + 16, C_DIM, C_BG);
+
+  // Progress bar and times
+  uint32_t pos = mediaPosition();
+  int fill = media.durMs ? (int)((uint64_t)288 * pos / media.durMs) : 0;
+  g->fillSmoothRoundRect(16, 152, 288, 4, 2, C_LINE, C_BG);
+  if (fill >= 4) g->fillSmoothRoundRect(16, 152, fill, 4, 2, C_APP_MEDIA, C_LINE);
+  g->fillSmoothCircle(16 + fill, 154, 4, C_TEXT, C_BG);
+  useFont(g, FONT_LABEL);
+  drawText(g, clockTime(pos), 16, 172, C_DIM, C_BG, 1);
+  drawRight(g, clockTime(media.durMs), 304, 172, C_DIM, C_BG, 1);
+
+  // Controls: previous, play/pause, next
+  g->drawWideLine(90, 196, 90, 216, 2, C_TEXT, C_BG);
+  g->drawWideLine(110, 196, 110, 216, 2, C_TEXT, C_BG);
+  g->drawWideLine(110, 216, 94, 206, 2, C_TEXT, C_BG);
+  g->drawWideLine(94, 206, 110, 196, 2, C_TEXT, C_BG);
+  g->drawWideLine(210, 196, 210, 216, 2, C_TEXT, C_BG);
+  g->drawWideLine(210, 216, 226, 206, 2, C_TEXT, C_BG);
+  g->drawWideLine(226, 206, 210, 196, 2, C_TEXT, C_BG);
+  g->drawWideLine(230, 196, 230, 216, 2, C_TEXT, C_BG);
+  iconRing(g, 160, 206, 22, C_APP_MEDIA);
+  if (media.playing) {
+    g->fillRect(152, 197, 5, 18, C_APP_MEDIA);
+    g->fillRect(163, 197, 5, 18, C_APP_MEDIA);
+  } else {
+    g->fillTriangle(155, 196, 155, 216, 171, 206, C_APP_MEDIA);
+  }
+}
+
+void onMediaTap(int x, int y) {
+  if (!mediaConnected() || y < 176) return;
+  if (x < 125) {
+    media.pendingCmd = "previous";
+  } else if (x < 195) {
+    media.pendingCmd = "playpause";
+    media.posMs = mediaPosition();   // freeze / resume the bar right away
+    media.posAt = millis();
+    media.playing = !media.playing;
+  } else {
+    media.pendingCmd = "next";
+  }
+  dirty = true;
+}

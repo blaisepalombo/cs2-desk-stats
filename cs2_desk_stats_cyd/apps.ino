@@ -1,0 +1,207 @@
+// ------------------------- Apps: picker, settings, saved preferences -------------------------
+// Hold the screen -> APPS opens the picker. Tiles: CS2, MEDIA, HLL (soon), SETTINGS, two free slots.
+
+// Muted app colors; the running app's tile gets its color as the outline
+const uint16_t C_APP_CS2   = RGB(212, 162, 95);
+const uint16_t C_APP_MEDIA = RGB(134, 184, 154);
+const uint16_t C_APP_HLL   = RGB(110, 117, 88);
+const uint16_t C_APP_SET   = RGB(154, 163, 173);
+const uint16_t C_SOON      = RGB(92, 97, 104);
+
+const int TILE_X[3] = {16, 114, 212};
+const int TILE_Y[2] = {52, 144};
+const int TILE_W = 92, TILE_H = 84;
+enum Tile { TILE_CS2, TILE_MEDIA, TILE_HLL, TILE_SETTINGS, TILE_FREE1, TILE_FREE2 };
+
+const int SLEEP_CHOICES[5] = {2, 5, 10, 30, 0};  // minutes, 0 = never
+
+void loadPrefs() {
+  prefs.begin("deskstats", true);
+  app          = (App)prefs.getUChar("app", APP_CS2);
+  autoSwitch   = prefs.getBool("auto", false);
+  sleepMinutes = prefs.getUChar("sleep", 5);
+  prefs.end();
+}
+
+void savePrefs() {
+  prefs.begin("deskstats", false);
+  prefs.putUChar("app", app);
+  prefs.putBool("auto", autoSwitch);
+  prefs.putUChar("sleep", sleepMinutes);
+  prefs.end();
+}
+
+// Picking an app by hand saves it and cancels any pending auto-switch back
+void setApp(App a) {
+  app = a;
+  screen = SCR_APP;
+  autoSwitched = false;
+  savePrefs();
+  dirty = true;
+}
+
+// ---- Icons: one style, 2 px lines, about 28 px, centered on (cx, cy) ----
+void iconRing(TFT_eSPI* g, int cx, int cy, int r, uint16_t c) {
+  g->drawArc(cx, cy, r + 1, r - 1, 0, 360, c, C_BG);
+}
+
+void iconAppCs2(TFT_eSPI* g, int cx, int cy, uint16_t c) {
+  g->drawWideLine(cx, cy - 14, cx, cy - 6, 2, c, C_BG);
+  g->drawWideLine(cx, cy + 6, cx, cy + 14, 2, c, C_BG);
+  g->drawWideLine(cx - 14, cy, cx - 6, cy, 2, c, C_BG);
+  g->drawWideLine(cx + 6, cy, cx + 14, cy, 2, c, C_BG);
+  g->fillRect(cx - 1, cy - 1, 2, 2, c);
+}
+
+void iconAppMedia(TFT_eSPI* g, int cx, int cy, uint16_t c) {
+  iconRing(g, cx, cy, 14, c);
+  g->drawWideLine(cx - 4, cy - 7, cx - 4, cy + 7, 2, c, C_BG);
+  g->drawWideLine(cx - 4, cy + 7, cx + 7, cy, 2, c, C_BG);
+  g->drawWideLine(cx + 7, cy, cx - 4, cy - 7, 2, c, C_BG);
+}
+
+// Allied white star in a circle (WWII)
+void iconAppHll(TFT_eSPI* g, int cx, int cy, uint16_t c) {
+  iconRing(g, cx, cy, 14, c);
+  float px[10], py[10];
+  for (int i = 0; i < 10; i++) {
+    float a = (-90 + i * 36) * DEG_TO_RAD, r = (i % 2) ? 4 : 10;
+    px[i] = cx + cosf(a) * r;
+    py[i] = cy + sinf(a) * r;
+  }
+  for (int i = 0; i < 10; i++) {
+    int j = (i + 1) % 10;
+    g->drawWideLine(px[i], py[i], px[j], py[j], 2, c, C_BG);
+  }
+}
+
+void iconAppSettings(TFT_eSPI* g, int cx, int cy, uint16_t c) {
+  const int knob[3] = {-6, 6, -2};
+  for (int i = 0; i < 3; i++) {
+    int y = cy - 8 + i * 8;
+    g->drawWideLine(cx - 13, y, cx + 13, y, 2, c, C_BG);
+    g->fillSmoothCircle(cx + knob[i], y, 4, c, C_BG);
+    g->fillSmoothCircle(cx + knob[i], y, 2, C_BG, c);
+  }
+}
+
+// ---- Picker ----
+void drawTileOutline(TFT_eSPI* g, int x, int y, uint16_t c) {
+  g->fillSmoothRoundRect(x, y, TILE_W, TILE_H, 10, c, C_BG);
+  g->fillSmoothRoundRect(x + 2, y + 2, TILE_W - 4, TILE_H - 4, 8, C_BG, c);
+}
+
+// Free slot: dashed outline, corners left open
+void drawTileDashed(TFT_eSPI* g, int x, int y) {
+  for (int dx = 10; dx < TILE_W - 10; dx += 8) {
+    g->fillRect(x + dx, y, 4, 2, C_LINE);
+    g->fillRect(x + dx, y + TILE_H - 2, 4, 2, C_LINE);
+  }
+  for (int dy = 10; dy < TILE_H - 10; dy += 8) {
+    g->fillRect(x, y + dy, 2, 4, C_LINE);
+    g->fillRect(x + TILE_W - 2, y + dy, 2, 4, C_LINE);
+  }
+}
+
+void drawPicker(TFT_eSPI* g) {
+  g->fillRect(0, 0, W, H, C_BG);
+  useFont(g, FONT_SMALL);
+  drawText(g, "APPS", 16, 24, C_DIM, C_BG, 1.5f);
+  g->fillRect(16, 40, 288, 1, C_LINE);
+
+  for (int t = 0; t < 6; t++) {
+    int x = TILE_X[t % 3], y = TILE_Y[t / 3];
+    int cx = x + TILE_W / 2, cy = y + 34;
+    switch (t) {
+      case TILE_CS2:
+        drawTileOutline(g, x, y, app == APP_CS2 ? C_APP_CS2 : C_OUTLINE);
+        iconAppCs2(g, cx, cy, C_APP_CS2);
+        break;
+      case TILE_MEDIA:
+        drawTileOutline(g, x, y, app == APP_MEDIA ? C_APP_MEDIA : C_OUTLINE);
+        iconAppMedia(g, cx, cy, C_APP_MEDIA);
+        break;
+      case TILE_HLL:
+        drawTileOutline(g, x, y, C_LINE);
+        iconAppHll(g, cx, cy, C_APP_HLL);
+        break;
+      case TILE_SETTINGS:
+        drawTileOutline(g, x, y, C_OUTLINE);
+        iconAppSettings(g, cx, cy, C_APP_SET);
+        break;
+      default:
+        drawTileDashed(g, x, y);
+        break;
+    }
+  }
+
+  const char* names[4] = {"CS2", "MEDIA", "HLL", "SETTINGS"};
+  useFont(g, FONT_BOLD13);
+  for (int t = 0; t < 4; t++) {
+    drawCentered(g, names[t], TILE_X[t % 3] + TILE_W / 2, TILE_Y[t / 3] + 70,
+                 t == TILE_HLL ? C_SOON : C_TEXT, C_BG, 2);
+  }
+  useFont(g, FONT_LABEL);
+  drawCentered(g, "SOON", TILE_X[2] + TILE_W / 2, TILE_Y[0] + 14, C_SOON, C_BG, 1.5f);
+}
+
+void onPickerTap(int x, int y) {
+  for (int t = 0; t < 6; t++) {
+    int tx = TILE_X[t % 3], ty = TILE_Y[t / 3];
+    if (x < tx || x >= tx + TILE_W || y < ty || y >= ty + TILE_H) continue;
+    if (t == TILE_CS2)      setApp(APP_CS2);
+    if (t == TILE_MEDIA)    setApp(APP_MEDIA);
+    if (t == TILE_SETTINGS) { screen = SCR_SETTINGS; dirty = true; }
+    return;  // HLL and free slots do nothing yet
+  }
+}
+
+// ---- Settings ----
+const Btn SETTINGS_BACK = {16, 180, 288, 44, 0};
+
+String sleepLabel() {
+  return sleepMinutes == 0 ? String("NEVER") : String(sleepMinutes) + " MIN";
+}
+
+void drawToggle(TFT_eSPI* g, int x, int y, bool on) {
+  uint16_t c = on ? C_APP_MEDIA : C_OUTLINE;
+  g->fillSmoothRoundRect(x, y, 40, 22, 11, c, C_BG);
+  g->fillSmoothRoundRect(x + 2, y + 2, 36, 18, 9, C_BG, c);
+  g->fillSmoothCircle(on ? x + 28 : x + 12, y + 11, 6, on ? C_APP_MEDIA : C_SOON, C_BG);
+}
+
+void drawSettings(TFT_eSPI* g) {
+  g->fillRect(0, 0, W, H, C_BG);
+  useFont(g, FONT_SMALL);
+  drawText(g, "SETTINGS", 16, 24, C_DIM, C_BG, 1.5f);
+  g->fillRect(16, 40, 288, 1, C_LINE);
+
+  useFont(g, FONT_BOLD13);
+  drawText(g, "AUTO-SWITCH", 16, 72, C_TEXT, C_BG, 2);
+  drawText(g, "SCREEN SLEEP", 16, 128, C_TEXT, C_BG, 2);
+  drawRight(g, sleepLabel(), 304, 136, C_TEXT, C_BG, 2);
+  useFont(g, FONT_LABEL);
+  drawText(g, "GAME DURING MATCHES · BACK AFTER", 16, 88, C_DIM, C_BG, 1.5f);
+  drawText(g, "TURN OFF WHEN IDLE · TAP TO CHANGE", 16, 144, C_DIM, C_BG, 1.5f);
+  drawToggle(g, 263, 66, autoSwitch);
+
+  g->fillRect(16, 104, 288, 1, C_LINE);
+  g->fillRect(16, 160, 288, 1, C_LINE);
+  drawButton(g, SETTINGS_BACK, "BACK", C_TEXT);
+}
+
+void onSettingsTap(int x, int y) {
+  if (y >= 44 && y < 104) {
+    autoSwitch = !autoSwitch;
+    if (!autoSwitch) autoSwitched = false;
+    savePrefs();
+  } else if (y >= 104 && y < 160) {
+    int i = 0;
+    while (i < 5 && SLEEP_CHOICES[i] != sleepMinutes) i++;
+    sleepMinutes = SLEEP_CHOICES[(i + 1) % 5];
+    savePrefs();
+  } else if (buttonHit(&SETTINGS_BACK, 1, x, y) >= 0) {
+    screen = SCR_PICKER;
+  }
+  dirty = true;
+}

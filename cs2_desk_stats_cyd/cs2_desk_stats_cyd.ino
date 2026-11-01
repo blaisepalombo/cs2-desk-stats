@@ -44,6 +44,7 @@
 #include <SPI.h>
 #include <TFT_eSPI.h>
 #include <XPT2046_Touchscreen.h>
+#include <Preferences.h>
 #include "fonts.h"
 
 // ------------------------- Settings -------------------------
@@ -51,7 +52,8 @@ const char*    AUTH_TOKEN      = "change-me-123"; // must match the .cfg file
 const uint16_t GSI_PORT        = 3000;            // must match the .cfg file
 const bool     INVERT_DISPLAY  = false;           // set true if colors look inverted (some USB-C CYDs)
 const uint32_t STALE_MS        = 30000;           // no data for this long -> "waiting" screen
-const uint32_t SLEEP_AFTER_MS  = 5UL * 60UL * 1000UL; // auto-off after 5 min with no match
+const uint32_t RETURN_AFTER_MS = 60000;           // auto-switch goes back this long after a match ends
+const uint32_t MEDIA_STALE_MS  = 10000;           // companion counts as gone after this long
 const uint32_t LONG_PRESS_MS   = 800;             // hold this long to open the menu
 const uint32_t MENU_TIMEOUT_MS = 8000;            // menu closes itself after this
 const uint32_t FRAME_MS        = 50;              // fastest redraw rate
@@ -120,6 +122,9 @@ enum BufferMode { BUF_HALVES, BUF_FULL8, BUF_DIRECT };
 enum View       { VIEW_FULL, VIEW_BIG };
 enum Power      { AWAKE, ASLEEP_AUTO, ASLEEP_MANUAL };
 enum Takeover   { TO_NONE, TO_ACE, TO_STREAK, TO_MVP };
+enum App        { APP_CS2, APP_MEDIA };
+enum Screen     { SCR_APP, SCR_PICKER, SCR_SETTINGS };   // the running app, or a system screen on top
+enum Action     { ACT_VIEW, ACT_APPS, ACT_OFF, ACT_CLOSE };
 BufferMode bufMode = BUF_DIRECT;
 View  view  = VIEW_FULL;
 Power power = AWAKE;
@@ -137,17 +142,39 @@ struct Stats {
   bool isMe = true;        // false while spectating someone else
 };
 
+// What the PC companion last reported (see media.ino)
+struct Media {
+  bool playing = false;
+  String title, artist, album;
+  uint32_t posMs = 0, durMs = 0;
+  uint32_t posAt = 0;          // millis() when posMs was reported
+  uint32_t lastUpdate = 0;     // last report from the companion
+  String pendingCmd = "";      // "playpause", "next" or "previous", picked up by the companion
+};
+
+// A tappable outlined button
+struct Btn { int x, y, w, h, action; };
+
 // Rotation about a point, so shapes can be drawn upright and tilted on screen.
 // Declared up here so Arduino's auto-generated prototypes can see it.
 struct Rot { float c, s, ox, oy; };
 
 Stats s;
+Media media;
+Preferences prefs;
+App      app = APP_CS2;
+Screen   screen = SCR_APP;
+bool     autoSwitch = false;   // open the game's app when a match starts, go back afterwards
+int      sleepMinutes = 5;     // 0 = never
+App      returnApp = APP_CS2;  // where auto-switch goes back to
+bool     autoSwitched = false;
+uint32_t lastActivity = 0;     // last touch, match packet or playing music (drives auto-sleep)
 int prevKills = -1, prevDeaths = -1, prevRoundKills = 0, prevMvps = -1;
 int pendingMvpRound = 0;       // MVP waiting for an ACE screen to finish (0 = none)
 String lastPhase = "";
 bool matchStarted = false;     // set when a new match begins
 uint32_t lastPacket = 0;       // last packet of any kind
-uint32_t lastMatchPacket = 0;  // last packet while in a match (drives auto-sleep)
+uint32_t lastMatchPacket = 0;  // last packet while in a match
 uint32_t edgeUntil = 0;        // colored edge flash (kill / death)
 uint16_t edgeColor = C_KILL;
 int      edgeStat = -1;        // hero number to brighten: 0 kills, 1 deaths
@@ -208,7 +235,7 @@ void sleepScreen(Power reason) {
 
 void wakeScreen() {
   power = AWAKE;
-  lastMatchPacket = millis();  // restart the auto-sleep countdown
+  lastActivity = millis();     // restart the auto-sleep countdown
   setBacklight(true);
   dirty = true;
 }
@@ -216,7 +243,7 @@ void wakeScreen() {
 // ------------------------- Kill / death events -------------------------
 // Priority: ACE > MVP / streak screen > edge flashes. Nothing interrupts an ACE.
 void edgeFlash(uint16_t color, uint32_t ms, int stat, bool r, bool g, bool b) {
-  if (takeoverActive()) return;
+  if (app != APP_CS2 || takeoverActive()) return;
   edgeColor = color;
   edgeStat = stat;
   edgeUntil = millis() + ms;
@@ -225,6 +252,7 @@ void edgeFlash(uint16_t color, uint32_t ms, int stat, bool r, bool g, bool b) {
 }
 
 void startTakeover(Takeover kind, uint32_t ms, int value) {
+  if (app != APP_CS2) return;
   if (takeover == TO_ACE && takeoverActive()) return;
   takeover = kind;
   takeoverValue = value;
@@ -374,6 +402,10 @@ void handleStatus() {
   out["roundKills"] = s.roundKills;
   out["streak"]     = s.streak;
   out["mvps"]       = s.mvps;
+  out["app"]        = app == APP_CS2 ? "cs2" : "media";
+  out["autoSwitch"] = autoSwitch;
+  out["sleepMinutes"] = sleepMinutes;
+  out["mediaConnected"] = mediaConnected();
   out["power"]      = power == AWAKE ? "awake" : (power == ASLEEP_AUTO ? "auto-off" : "manual-off");
   out["lastPacketMsAgo"] = lastPacket ? (long)(millis() - lastPacket) : -1L;
   out["freeHeap"]   = ESP.getFreeHeap();
@@ -661,11 +693,25 @@ void drawMvp(TFT_eSPI* g) {
   drawCentered(g, "ROUND " + String(takeoverValue), W / 2, 190, C_DIM, C_BG, 2);
 }
 
-// Menu buttons: outlined, full width, rows at y 52 / 108 / 164, 48 tall.
 // Outlines instead of filled gray: dark fills turn green on this panel at an angle.
-const int MENU_X = 16, MENU_W = 288, MENU_H = 48;
-const int MENU_Y[3] = {52, 108, 164};
 const uint16_t C_OUTLINE = RGB(58, 63, 71);
+
+void drawButton(TFT_eSPI* g, const Btn& b, const String& label, uint16_t color) {
+  g->fillSmoothRoundRect(b.x, b.y, b.w, b.h, 10, C_OUTLINE, C_BG);
+  g->fillSmoothRoundRect(b.x + 2, b.y + 2, b.w - 4, b.h - 4, 8, C_BG, C_OUTLINE);
+  useFont(g, FONT_TAKELABEL);
+  drawCentered(g, label, b.x + b.w / 2, b.y + 30, color, C_BG, 2);
+}
+
+// Hold menu: BIG VIEW (CS2 only), APPS, then SCREEN OFF and CLOSE side by side
+int menuButtons(Btn* b) {
+  int n = 0, y = 52;
+  if (app == APP_CS2) { b[n++] = {16, y, 288, 44, ACT_VIEW}; y += 50; }
+  b[n++] = {16, y, 288, 44, ACT_APPS}; y += 50;
+  b[n++] = {16, y, 140, 44, ACT_OFF};
+  b[n++] = {164, y, 140, 44, ACT_CLOSE};
+  return n;
+}
 
 void drawMenu(TFT_eSPI* g) {
   g->fillRect(0, 0, W, H, C_BG);
@@ -673,23 +719,24 @@ void drawMenu(TFT_eSPI* g) {
   drawText(g, "MENU", 16, 24, C_DIM, C_BG, 1.5f);
   g->fillRect(16, 40, 288, 1, C_LINE);
 
-  const char* labels[3] = { view == VIEW_FULL ? "BIG VIEW" : "FULL VIEW", "SCREEN OFF", "CLOSE" };
-  const uint16_t colors[3] = { C_TEXT, C_DEATH, C_DIM };
-  useFont(g, FONT_TAKELABEL);
-  for (int i = 0; i < 3; i++) {
-    g->fillSmoothRoundRect(MENU_X, MENU_Y[i], MENU_W, MENU_H, 10, C_OUTLINE, C_BG);
-    g->fillSmoothRoundRect(MENU_X + 2, MENU_Y[i] + 2, MENU_W - 4, MENU_H - 4, 8, C_BG, C_OUTLINE);
-    drawCentered(g, labels[i], W / 2, MENU_Y[i] + 32, colors[i], C_BG, 2);
+  Btn b[4];
+  int n = menuButtons(b);
+  for (int i = 0; i < n; i++) {
+    switch (b[i].action) {
+      case ACT_VIEW:  drawButton(g, b[i], view == VIEW_FULL ? "BIG VIEW" : "FULL VIEW", C_TEXT); break;
+      case ACT_APPS:  drawButton(g, b[i], "APPS", C_TEXT); break;
+      case ACT_OFF:   drawButton(g, b[i], "SCREEN OFF", C_DEATH); break;
+      case ACT_CLOSE: drawButton(g, b[i], "CLOSE", C_DIM); break;
+    }
   }
 
   useFont(g, FONT_LABEL);
   drawCentered(g, "TAP TO WAKE A SLEEPING SCREEN", W / 2, 230, C_DIM, C_BG, 1.5f);
 }
 
-int menuHit(int x, int y) {
-  if (x < MENU_X || x > MENU_X + MENU_W) return -1;
-  for (int i = 0; i < 3; i++) {
-    if (y >= MENU_Y[i] && y < MENU_Y[i] + MENU_H) return i;
+int buttonHit(const Btn* b, int n, int x, int y) {
+  for (int i = 0; i < n; i++) {
+    if (x >= b[i].x && x < b[i].x + b[i].w && y >= b[i].y && y < b[i].y + b[i].h) return b[i].action;
   }
   return -1;
 }
@@ -701,7 +748,7 @@ void drawTopBar(TFT_eSPI* g) {
   drawText(g, s.map.length() ? s.map : String("CS2"), 16, 24, C_DIM, C_BG, 1.5f);
 
   if (s.roundBased) {
-    useFont(g, FONT_SCORE);
+    useFont(g, FONT_BOLD13);
     String a = "CT ", b = String(s.ctScore), c = " : ", d = String(s.tScore), e = " T";
     float x = 304 - textWidth(g, a + b + c + d + e);
     x = drawText(g, a, x, 24, C_DIM, C_BG);
@@ -833,6 +880,12 @@ void drawBigView(TFT_eSPI* g) {
 void drawFrame(TFT_eSPI* g) {
   if (menuOpen) {
     drawMenu(g);
+  } else if (screen == SCR_PICKER) {
+    drawPicker(g);
+  } else if (screen == SCR_SETTINGS) {
+    drawSettings(g);
+  } else if (app == APP_MEDIA) {
+    drawMedia(g);
   } else if (isStale()) {
     drawWaiting(g);
   } else if (takeoverActive()) {
@@ -897,23 +950,30 @@ void openMenu() {
   dirty = true;
 }
 
+void onMenuTap(int x, int y) {
+  Btn b[4];
+  int n = menuButtons(b);
+  switch (buttonHit(b, n, x, y)) {
+    case ACT_VIEW:  toggleView(); menuOpen = false; break;
+    case ACT_APPS:  menuOpen = false; screen = SCR_PICKER; dirty = true; break;
+    case ACT_OFF:   sleepScreen(ASLEEP_MANUAL); break;
+    case ACT_CLOSE: menuOpen = false; dirty = true; break;
+    default:        menuOpenedAt = millis(); break;  // tapped empty space; keep menu open
+  }
+}
+
 void onTap(int x, int y) {
-  if (!menuOpen && takeoverActive()) {  // tap skips an ACE / MVP / streak screen
+  if (menuOpen)                { onMenuTap(x, y); return; }
+  if (screen == SCR_PICKER)    { onPickerTap(x, y); return; }
+  if (screen == SCR_SETTINGS)  { onSettingsTap(x, y); return; }
+  if (app == APP_MEDIA)        { onMediaTap(x, y); return; }
+  if (takeoverActive()) {      // tap skips an ACE / MVP / streak screen
     takeoverUntil = 0;
     ledUntil = millis();
     dirty = true;
     return;
   }
-  if (!menuOpen) {
-    toggleView();
-    return;
-  }
-  switch (menuHit(x, y)) {
-    case 0: toggleView(); menuOpen = false; break;
-    case 1: sleepScreen(ASLEEP_MANUAL); break;
-    case 2: menuOpen = false; dirty = true; break;
-    default: menuOpenedAt = millis(); break;  // tapped empty space; keep menu open
-  }
+  toggleView();
 }
 
 // Short tap vs. long hold, with a little debounce because resistive
@@ -932,6 +992,7 @@ void handleTouch(uint32_t now) {
     tx = constrain(map(p.x, TOUCH_X_MIN, TOUCH_X_MAX, 0, W), 0, W - 1);
     ty = constrain(map(p.y, TOUCH_Y_MIN, TOUCH_Y_MAX, 0, H), 0, H - 1);
     lastDownAt = now;
+    lastActivity = now;
   }
   bool nowHeld = down || (held && now - lastDownAt < 60);
 
@@ -945,7 +1006,7 @@ void handleTouch(uint32_t now) {
     }
   }
 
-  if (nowHeld && !swallow && !longFired && !menuOpen && now - pressStart >= LONG_PRESS_MS) {
+  if (nowHeld && !swallow && !longFired && !menuOpen && screen == SCR_APP && now - pressStart >= LONG_PRESS_MS) {
     longFired = true;
     openMenu();
   }
@@ -973,6 +1034,7 @@ void setup() {
   pinMode(TFT_BL, OUTPUT);
 #endif
   setBacklight(true);
+  loadPrefs();
 
   touchSPI.begin(XPT2046_CLK, XPT2046_MISO, XPT2046_MOSI, XPT2046_CS);
   ts.begin(touchSPI);
@@ -997,9 +1059,11 @@ void setup() {
 
   server.on("/", HTTP_POST, handleGsi);
   server.on("/status", HTTP_GET, handleStatus);
+  server.on("/media", HTTP_POST, handleMediaPost);
+  server.on("/media/cmd", HTTP_GET, handleMediaCmd);
   server.begin();
 
-  lastMatchPacket = millis();  // auto-sleep countdown starts at boot
+  lastActivity = millis();  // auto-sleep countdown starts at boot
 
   Serial.print("Ready. Send CS2 GSI to http://");
   Serial.print(WiFi.localIP());
@@ -1013,16 +1077,33 @@ void loop() {
   server.handleClient();
   uint32_t now = millis();
 
-  // ---- Waking up on its own ----
+  // Something worth keeping the screen on for: a live match in CS2, or music in Media
+  bool busy = (app == APP_CS2 && !isStale()) || (app == APP_MEDIA && mediaConnected() && media.playing);
+  if (busy) lastActivity = now;
+
+  // ---- Auto-switch: into the game when a match starts, back afterwards ----
   if (matchStarted) {
     matchStarted = false;
+    if (autoSwitch && app != APP_CS2) {
+      returnApp = app;
+      autoSwitched = true;
+      app = APP_CS2;
+      screen = SCR_APP;
+      dirty = true;
+    }
     if (power != AWAKE) wakeScreen();          // new match wakes it, even after a manual off
-  } else if (power == ASLEEP_AUTO && !isStale()) {
-    wakeScreen();                              // auto-off ends as soon as match data shows up
+  } else if (power == ASLEEP_AUTO && busy) {
+    wakeScreen();                              // auto-off ends as soon as there's something to show
+  }
+  if (autoSwitched && isStale() && now - lastMatchPacket > RETURN_AFTER_MS) {
+    app = returnApp;                           // a minute without a match: back to what you had
+    autoSwitched = false;
+    dirty = true;
   }
 
   // ---- Going to sleep on its own ----
-  if (power == AWAKE && !menuOpen && isStale() && now - lastMatchPacket > SLEEP_AFTER_MS) {
+  uint32_t sleepMs = (uint32_t)sleepMinutes * 60000UL;
+  if (power == AWAKE && !menuOpen && sleepMs && !busy && now - lastActivity > sleepMs) {
     sleepScreen(ASLEEP_AUTO);
   }
 
