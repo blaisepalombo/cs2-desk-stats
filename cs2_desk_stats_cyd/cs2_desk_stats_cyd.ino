@@ -128,6 +128,7 @@ struct Stats {
   int kills = 0, deaths = 0, assists = 0, score = 0, mvps = 0;
   int health = 0, money = 0, roundKills = 0, flashed = 0;
   int ctScore = 0, tScore = 0, round = 0;
+  int roundsDone = 0;      // finished rounds (CS2 counts a round as done before the MVP arrives)
   int streak = 0;          // kills since your last death
   String map = "";
   String mode = "";
@@ -257,10 +258,13 @@ void detectEvents() {
     }
   }
 
-  // MVP is awarded at the end of a round; if an ACE is still showing, it waits
+  // MVP is awarded after the round ends, when CS2 already counts it as
+  // finished, so the round it was earned in is the finished-round count.
+  // If an ACE is still showing, the MVP screen waits for it.
   if (prevMvps >= 0 && s.mvps > prevMvps && s.roundBased) {
-    if (takeover == TO_ACE && takeoverActive()) pendingMvpRound = s.round;
-    else startTakeover(TO_MVP, MVP_MS, s.round);
+    int mvpRound = max(1, s.roundsDone);
+    if (takeover == TO_ACE && takeoverActive()) pendingMvpRound = mvpRound;
+    else startTakeover(TO_MVP, MVP_MS, mvpRound);
   }
 
   prevKills = s.kills;
@@ -325,7 +329,8 @@ void handleGsi() {
   s.ctScore = toInt(mapInfo["team_ct"]["score"]);
   s.tScore  = toInt(mapInfo["team_t"]["score"]);
   // "round" counts finished rounds; show the one being played
-  s.round   = toInt(mapInfo["round"]) + (phase == "gameover" ? 0 : 1);
+  s.roundsDone = toInt(mapInfo["round"]);
+  s.round      = s.roundsDone + (phase == "gameover" ? 0 : 1);
 
   // When you're dead, CS2 reports the player you're spectating.
   // Only count stats when the player is you (Steam IDs match).
