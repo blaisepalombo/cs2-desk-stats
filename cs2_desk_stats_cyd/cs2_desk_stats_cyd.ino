@@ -125,6 +125,7 @@ enum Takeover   { TO_NONE, TO_ACE, TO_STREAK, TO_MVP };
 enum App        { APP_CS2, APP_MEDIA };
 enum Screen     { SCR_APP, SCR_PICKER, SCR_SETTINGS };   // the running app, or a system screen on top
 enum Action     { ACT_VIEW, ACT_APPS, ACT_OFF, ACT_CLOSE };
+enum BootScreen { BOOT_CONNECTING, BOOT_SETUP, BOOT_FAILED };
 BufferMode bufMode = BUF_DIRECT;
 View  view  = VIEW_FULL;
 Power power = AWAKE;
@@ -950,15 +951,6 @@ void render() {
   }
 }
 
-void drawBootMessage(const String& line1, const String& line2) {
-  tft.fillScreen(C_BG);
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(C_TEXT, C_BG);
-  tft.drawString(line1, W / 2, 100, 4);
-  tft.setTextColor(C_DIM, C_BG);
-  tft.drawString(line2, W / 2, 140, 2);
-}
-
 // Best: two 16-bit halves (full color). Then one 8-bit full-screen
 // buffer (256 colors). Last resort: draw straight to the screen (flickers).
 void createScreenBuffer() {
@@ -1085,16 +1077,16 @@ void setup() {
   ts.begin(touchSPI);
   ts.setRotation(1);
 
-  drawBootMessage("CS2 Desk Stats", "Connecting to Wi-Fi...");
+  drawBoot(BOOT_CONNECTING);
 
   // First boot: device creates a Wi-Fi network called "CS2-Stats-Setup".
   // Join it from your phone and pick your home Wi-Fi. Saved after that.
   WiFiManager wm;
-  wm.setAPCallback([](WiFiManager*) {
-    drawBootMessage("Wi-Fi setup", "Join 'CS2-Stats-Setup' on your phone");
-  });
+  wm.setTitle("CS2 Desk Stats");
+  wm.setClass("invert");  // dark setup page on the phone, to match the display
+  wm.setAPCallback([](WiFiManager*) { drawBoot(BOOT_SETUP); });
   if (!wm.autoConnect("CS2-Stats-Setup")) {
-    drawBootMessage("Wi-Fi failed", "Restarting...");
+    drawBoot(BOOT_FAILED);
     delay(3000);
     ESP.restart();
   }

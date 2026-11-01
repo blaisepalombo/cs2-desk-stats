@@ -111,3 +111,53 @@ void rememberGoodIp() {
 bool addressChanged() {
   return goodIp.length() && goodIp != WiFi.localIP().toString();
 }
+
+// ---- Startup screens: connecting, first-time Wi-Fi setup, failed ----
+// Drawn straight to the screen: the screen buffer is only made after Wi-Fi is up.
+
+// Wi-Fi icon in the app icon style: three 2 px arcs over a dot, centered on the dot
+void iconWifi(TFT_eSPI* g, int cx, int cy, uint16_t c) {
+  for (int r = 8; r <= 20; r += 6) g->drawArc(cx, cy, r + 1, r - 1, 135, 225, c, C_BG);
+  g->fillSmoothCircle(cx, cy, 2, c, C_BG);
+}
+
+void drawBootTopBar(TFT_eSPI* g, const char* right) {
+  useFont(g, FONT_SMALL);
+  drawText(g, "CS2 DESK STATS", 16, 24, C_DIM, C_BG, 1.5f);
+  if (right) drawRight(g, right, 304, 24, C_DIM, C_BG, 1.5f);
+  g->fillRect(16, 40, 288, 1, C_LINE);
+}
+
+void drawBoot(BootScreen which) {
+  TFT_eSPI* g = &tft;
+  g->fillScreen(C_BG);
+
+  if (which == BOOT_SETUP) {
+    drawBootTopBar(g, "WI-FI SETUP");
+    const char* labels[3] = {"1 · ON YOUR PHONE JOIN THIS WI-FI", "2 · A SETUP PAGE OPENS", "3 · DONE"};
+    useFont(g, FONT_LABEL);
+    for (int i = 0; i < 3; i++) drawCentered(g, labels[i], W / 2, i == 0 ? 64 : 70 + i * 60, C_DIM, C_BG, 1.5f);
+    useFont(g, FONT_TAKELABEL);
+    drawCentered(g, "CS2-STATS-SETUP", W / 2, 90, C_APP_MEDIA, C_BG, 2);
+    useFont(g, FONT_BOLD13);
+    drawCentered(g, "PICK YOUR 2.4 GHZ HOME WI-FI", W / 2, 150, C_TEXT, C_BG, 2);
+    drawCentered(g, "THE DISPLAY CONNECTS ON ITS OWN", W / 2, 210, C_TEXT, C_BG, 2);
+    g->fillRect(16, 108, 288, 1, C_LINE);
+    g->fillRect(16, 168, 288, 1, C_LINE);
+  } else {
+    bool failed = which == BOOT_FAILED;
+    drawBootTopBar(g, nullptr);
+    uint16_t c = failed ? C_DEATH : C_APP_MEDIA;
+    iconWifi(g, W / 2, 122, c);
+    if (failed) line2(g, 146, 100, 174, 126, c);
+    useFont(g, FONT_TAKELABEL);
+    drawCentered(g, failed ? "COULD NOT CONNECT" : "CONNECTING TO WI-FI", W / 2, 158, C_TEXT, C_BG, 3);
+    useFont(g, FONT_CAPTION);
+    drawCentered(g, failed ? "RESTARTING IN A FEW SECONDS" : "THIS TAKES A FEW SECONDS", W / 2, 178, C_DIM, C_BG, 2);
+    if (failed) {
+      useFont(g, FONT_LABEL);
+      drawCentered(g, "TIP · ONLY 2.4 GHZ WI-FI WORKS", W / 2, 200, C_SOON, C_BG, 1.5f);
+    }
+  }
+  useFont(g, nullptr);  // fonts load per screen object; the frame buffer loads its own later
+}
