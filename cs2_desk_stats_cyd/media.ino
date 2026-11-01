@@ -6,6 +6,8 @@
 
 const uint16_t C_ARTIST  = RGB(185, 189, 195);
 const uint16_t C_ARTBOX  = RGB(28, 32, 38);
+const uint32_t TAP_TRUST_MS = 2000;  // after a play/pause tap, ignore reports that still say the old state
+uint32_t mediaTapAt = 0;
 
 bool mediaConnected() {
   return media.lastUpdate && millis() - media.lastUpdate < MEDIA_STALE_MS;
@@ -26,10 +28,14 @@ void handleMediaPost() {
   media.title   = doc["title"]  | "";
   media.artist  = doc["artist"] | "";
   media.album   = doc["album"]  | "";
-  media.playing = doc["playing"] | false;
-  media.posMs   = doc["position"] | 0;
+  bool playing  = doc["playing"] | false;
   media.durMs   = doc["duration"] | 0;
-  media.posAt   = millis();
+  // A report sent before the PC acted on a tap would flip the button back; skip it
+  if (!(mediaTapAt && millis() - mediaTapAt < TAP_TRUST_MS && playing != media.playing)) {
+    media.playing = playing;
+    media.posMs   = doc["position"] | 0;
+    media.posAt   = millis();
+  }
   media.lastUpdate = millis();
   if (app == APP_MEDIA) dirty = true;
 }
@@ -87,9 +93,9 @@ String clockTime(uint32_t ms) {
 // ---- Screens ----
 void drawMediaIdle(TFT_eSPI* g) {
   iconRing(g, 160, 92, 22, C_APP_MEDIA);
-  g->drawWideLine(154, 81, 154, 103, 2, C_APP_MEDIA, C_BG);
-  g->drawWideLine(154, 103, 171, 92, 2, C_APP_MEDIA, C_BG);
-  g->drawWideLine(171, 92, 154, 81, 2, C_APP_MEDIA, C_BG);
+  line2(g, 154, 81, 154, 103, C_APP_MEDIA);
+  line2(g, 154, 103, 171, 92, C_APP_MEDIA);
+  line2(g, 171, 92, 154, 81, C_APP_MEDIA);
   useFont(g, FONT_TAKELABEL);
   drawCentered(g, "NOTHING PLAYING", W / 2, 150, C_TEXT, C_BG, 3);
   useFont(g, FONT_CAPTION);
@@ -128,14 +134,14 @@ void drawMedia(TFT_eSPI* g) {
   drawRight(g, clockTime(media.durMs), 304, 172, C_DIM, C_BG, 1);
 
   // Controls: previous, play/pause, next
-  g->drawWideLine(90, 196, 90, 216, 2, C_TEXT, C_BG);
-  g->drawWideLine(110, 196, 110, 216, 2, C_TEXT, C_BG);
-  g->drawWideLine(110, 216, 94, 206, 2, C_TEXT, C_BG);
-  g->drawWideLine(94, 206, 110, 196, 2, C_TEXT, C_BG);
-  g->drawWideLine(210, 196, 210, 216, 2, C_TEXT, C_BG);
-  g->drawWideLine(210, 216, 226, 206, 2, C_TEXT, C_BG);
-  g->drawWideLine(226, 206, 210, 196, 2, C_TEXT, C_BG);
-  g->drawWideLine(230, 196, 230, 216, 2, C_TEXT, C_BG);
+  line2(g, 90, 196, 90, 216, C_TEXT);
+  line2(g, 110, 196, 110, 216, C_TEXT);
+  line2(g, 110, 216, 94, 206, C_TEXT);
+  line2(g, 94, 206, 110, 196, C_TEXT);
+  line2(g, 210, 196, 210, 216, C_TEXT);
+  line2(g, 210, 216, 226, 206, C_TEXT);
+  line2(g, 226, 206, 210, 196, C_TEXT);
+  line2(g, 230, 196, 230, 216, C_TEXT);
   iconRing(g, 160, 206, 22, C_APP_MEDIA);
   if (media.playing) {
     g->fillRect(152, 197, 5, 18, C_APP_MEDIA);
@@ -154,6 +160,7 @@ void onMediaTap(int x, int y) {
     media.posMs = mediaPosition();   // freeze / resume the bar right away
     media.posAt = millis();
     media.playing = !media.playing;
+    mediaTapAt = millis();
   } else {
     media.pendingCmd = "next";
   }

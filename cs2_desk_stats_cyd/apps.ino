@@ -41,23 +41,35 @@ void setApp(App a) {
 }
 
 // ---- Icons: one style, 2 px lines, about 28 px, centered on (cx, cy) ----
+// 2 px line that respects the half-screen viewport. (TFT_eSPI's drawWideLine
+// writes to the buffer directly, ignores the viewport and crashes the board.)
+void line2(TFT_eSPI* g, float x0, float y0, float x1, float y1, uint16_t c) {
+  if (x0 == x1) {
+    g->fillRect(lroundf(x0) - 1, lroundf(min(y0, y1)), 2, lroundf(fabsf(y1 - y0)), c);
+  } else if (y0 == y1) {
+    g->fillRect(lroundf(min(x0, x1)), lroundf(y0) - 1, lroundf(fabsf(x1 - x0)), 2, c);
+  } else {
+    thickLine(g, x0, y0, x1, y1, 2, c);
+  }
+}
+
 void iconRing(TFT_eSPI* g, int cx, int cy, int r, uint16_t c) {
   g->drawArc(cx, cy, r + 1, r - 1, 0, 360, c, C_BG);
 }
 
 void iconAppCs2(TFT_eSPI* g, int cx, int cy, uint16_t c) {
-  g->drawWideLine(cx, cy - 14, cx, cy - 6, 2, c, C_BG);
-  g->drawWideLine(cx, cy + 6, cx, cy + 14, 2, c, C_BG);
-  g->drawWideLine(cx - 14, cy, cx - 6, cy, 2, c, C_BG);
-  g->drawWideLine(cx + 6, cy, cx + 14, cy, 2, c, C_BG);
+  line2(g, cx, cy - 14, cx, cy - 6, c);
+  line2(g, cx, cy + 6, cx, cy + 14, c);
+  line2(g, cx - 14, cy, cx - 6, cy, c);
+  line2(g, cx + 6, cy, cx + 14, cy, c);
   g->fillRect(cx - 1, cy - 1, 2, 2, c);
 }
 
 void iconAppMedia(TFT_eSPI* g, int cx, int cy, uint16_t c) {
   iconRing(g, cx, cy, 14, c);
-  g->drawWideLine(cx - 4, cy - 7, cx - 4, cy + 7, 2, c, C_BG);
-  g->drawWideLine(cx - 4, cy + 7, cx + 7, cy, 2, c, C_BG);
-  g->drawWideLine(cx + 7, cy, cx - 4, cy - 7, 2, c, C_BG);
+  line2(g, cx - 4, cy - 7, cx - 4, cy + 7, c);
+  line2(g, cx - 4, cy + 7, cx + 7, cy, c);
+  line2(g, cx + 7, cy, cx - 4, cy - 7, c);
 }
 
 // Allied white star in a circle (WWII)
@@ -71,7 +83,7 @@ void iconAppHll(TFT_eSPI* g, int cx, int cy, uint16_t c) {
   }
   for (int i = 0; i < 10; i++) {
     int j = (i + 1) % 10;
-    g->drawWideLine(px[i], py[i], px[j], py[j], 2, c, C_BG);
+    line2(g, px[i], py[i], px[j], py[j], c);
   }
 }
 
@@ -79,7 +91,7 @@ void iconAppSettings(TFT_eSPI* g, int cx, int cy, uint16_t c) {
   const int knob[3] = {-6, 6, -2};
   for (int i = 0; i < 3; i++) {
     int y = cy - 8 + i * 8;
-    g->drawWideLine(cx - 13, y, cx + 13, y, 2, c, C_BG);
+    line2(g, cx - 13, y, cx + 13, y, c);
     g->fillSmoothCircle(cx + knob[i], y, 4, c, C_BG);
     g->fillSmoothCircle(cx + knob[i], y, 2, C_BG, c);
   }

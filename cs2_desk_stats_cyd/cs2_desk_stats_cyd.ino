@@ -977,7 +977,13 @@ void onTap(int x, int y) {
 }
 
 // Short tap vs. long hold, with a little debounce because resistive
-// touch can flicker "released" for a few ms during a press.
+// touch can flicker "released" for a few ms during a press. After a tap,
+// new presses are ignored briefly: lifting a finger off a resistive panel
+// can register a ghost touch that would land on the screen the tap just opened.
+const uint32_t TAP_LOCKOUT_MS = 350;
+uint32_t touchLockUntil = 0;
+bool     lockAfterRender = false;  // start the lockout once the new screen is drawn
+
 void handleTouch(uint32_t now) {
   static bool held = false;
   static bool longFired = false;
@@ -999,7 +1005,7 @@ void handleTouch(uint32_t now) {
   if (nowHeld && !held) {            // press started
     pressStart = now;
     longFired = false;
-    swallow = false;
+    swallow = now < touchLockUntil;  // ghost touch right after a tap
     if (power != AWAKE) {            // any touch wakes the screen
       wakeScreen();
       swallow = true;                // and doesn't count as a tap
@@ -1012,7 +1018,10 @@ void handleTouch(uint32_t now) {
   }
 
   if (!nowHeld && held && !swallow && !longFired && now - pressStart > 40) {
+    Serial.printf("tap %d,%d\n", tx, ty);
     onTap(tx, ty);                   // press released quickly = tap
+    touchLockUntil = millis() + TAP_LOCKOUT_MS;
+    lockAfterRender = true;
   }
 
   held = nowHeld;
@@ -1139,5 +1148,10 @@ void loop() {
     lastFrame = now;
     dirty = false;
     render();
+    if (lockAfterRender) {           // drawing can take longer than the lockout itself
+      Serial.printf("redraw after tap took %lu ms\n", (unsigned long)(millis() - now));
+      touchLockUntil = millis() + TAP_LOCKOUT_MS;
+      lockAfterRender = false;
+    }
   }
 }
