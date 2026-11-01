@@ -459,6 +459,18 @@ void iconCrosshair(TFT_eSPI* g, int x, int y, uint16_t c) {
   g->fillRect(x + 9, y + 5, 2, 1, c);
 }
 
+// Larger crosshair for the big view (k = scale of the 10 px icon)
+void iconCrosshairBig(TFT_eSPI* g, float x, float y, float k, uint16_t c) {
+  int cx = lroundf(x + 5 * k), cy = lroundf(y + 5 * k);
+  int r = lroundf(3.2f * k), tick = lroundf(2.5f * k), w = max(1L, lroundf(1.3f * k));
+  g->drawSmoothCircle(cx, cy, r, c, C_BG);
+  if (w > 1) g->drawSmoothCircle(cx, cy, r - 1, c, C_BG);
+  g->fillRect(cx - w / 2, lroundf(y), w, tick, c);
+  g->fillRect(cx - w / 2, lroundf(y + 10 * k) - tick, w, tick, c);
+  g->fillRect(lroundf(x), cy - w / 2, tick, w, c);
+  g->fillRect(lroundf(x + 10 * k) - tick, cy - w / 2, tick, w, c);
+}
+
 // Skull at any scale: round head, jaw block, two eye holes
 void iconSkull(TFT_eSPI* g, float x, float y, float k, uint16_t c, uint16_t bg) {
   g->fillSmoothCircle(lroundf(x + 5 * k), lroundf(y + 4.8f * k), lroundf(4.3f * k), c, bg);
@@ -730,36 +742,50 @@ void drawHud(TFT_eSPI* g) {
   int fill = (56 * hp) / 100;
   if (fill >= 4) g->fillSmoothRoundRect(colX[0] - 28, 215, fill, 4, 2, healthColor(hp), C_LINE);
 
-  // Kill / death edge flash
-  if (flashing) {
-    g->fillRect(3, 3, 314, 6, edgeColor);
-    g->fillRect(3, 231, 314, 6, edgeColor);
-    g->fillRect(3, 3, 6, 234, edgeColor);
-    g->fillRect(311, 3, 6, 234, edgeColor);
-  }
+  if (flashing) drawEdge(g);
 }
 
-// Big kills / deaths view (next in line for the design pass)
+// Kill / death edge flash
+void drawEdge(TFT_eSPI* g) {
+  g->fillRect(3, 3, 314, 6, edgeColor);
+  g->fillRect(3, 231, 314, 6, edgeColor);
+  g->fillRect(3, 3, 6, 234, edgeColor);
+  g->fillRect(311, 3, 6, 234, edgeColor);
+}
+
+// Big view: kills and deaths in 120 px digits, K/D underneath
 void drawBigView(TFT_eSPI* g) {
   g->fillRect(0, 0, W, H, C_BG);
   drawTopBar(g);
-  useFont(g, nullptr);
 
-  g->setTextDatum(MC_DATUM);
-  g->setTextSize(2);  // doubles font 7 to ~96px tall digits
-  g->setTextColor(C_KILL, C_BG);
-  g->drawString(String(s.kills), 85, 105, 7);
-  g->setTextColor(C_DEATH, C_BG);
-  g->drawString(String(s.deaths), 235, 105, 7);
-  g->setTextSize(1);
+  bool flashing = millis() < edgeUntil;
+  const int NUM_Y = 139;  // baseline that centers 85 px digits + labels between the dividers
+  g->fillRect(160, 58, 1, 102, C_LINE);
+  useFont(g, FONT_TAKE);
+  drawCentered(g, String(s.kills), 88, NUM_Y, (flashing && edgeStat == 0) ? C_KILL_HI : C_KILL, C_BG);
+  drawCentered(g, String(s.deaths), 232, NUM_Y, (flashing && edgeStat == 1) ? C_DEATH_HI : C_DEATH, C_BG);
 
-  g->setTextColor(C_DIM, C_BG);
-  g->drawString("KILLS", 85, 172, 4);
-  g->drawString("DEATHS", 235, 172, 4);
+  // Icon + label groups, centered under each number
+  useFont(g, FONT_CAPTION);
+  const float k = 1.3f, gap = 5, iconW = 10 * k;
+  float w = textWidth(g, "KILLS", 2);
+  float x = 88 - (iconW + gap + w) / 2;
+  iconCrosshairBig(g, x, NUM_Y + 24 - 11, k, C_KILL);
+  drawText(g, "KILLS", x + iconW + gap, NUM_Y + 24, C_DIM, C_BG, 2);
+  w = textWidth(g, "DEATHS", 2);
+  x = 232 - (iconW + gap + w) / 2;
+  iconSkull(g, x, NUM_Y + 24 - 11, k, C_DEATH, C_BG);
+  drawText(g, "DEATHS", x + iconW + gap, NUM_Y + 24, C_DIM, C_BG, 2);
+
+  g->fillRect(16, 176, 288, 1, C_LINE);
 
   float kd = s.deaths == 0 ? (float)s.kills : (float)s.kills / (float)s.deaths;
-  g->setTextColor(C_TEXT, C_BG);
-  g->drawString("K/D " + String(kd, 2), W / 2, 212, 4);
+  useFont(g, FONT_LABEL);
+  drawCentered(g, "K/D", W / 2, 196, C_DIM, C_BG, 1.5f);
+  useFont(g, FONT_VALUE);
+  drawCentered(g, String(kd, 2), W / 2, 224, C_TEXT, C_BG);
+
+  if (flashing) drawEdge(g);
 }
 
 void drawFrame(TFT_eSPI* g) {
