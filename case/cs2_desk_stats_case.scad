@@ -58,8 +58,14 @@ cable_h    = 8;
 $fn = 64;
 
 // ---------------- derived sizes ----------------
-face_w = pcb_w + 2 * bezel;
-face_h = pcb_h + 2 * bezel;
+// The picture sits dead center on the front: the board is shifted inside the
+// front piece, and the border is at least `bezel` on every side of the board.
+act_cx  = glass_x + active_x + active_w / 2;   // picture center on the board
+act_cy  = glass_y + active_y + active_h / 2;
+face_w  = 2 * (max(act_cx, pcb_w - act_cx) + bezel);
+face_h  = 2 * (max(act_cy, pcb_h - act_cy) + bezel);
+board_x = face_w / 2 - act_cx;                 // board origin on the front piece
+board_y = face_h / 2 - act_cy;
 face_t = glass_t + skin;                 // glass sits in a pocket, flush under the skin
 body_w = face_w + 2 * (wall + fabric + fit);
 seat   = (floor_t + 2) / cos(tilt);      // where the front piece starts along the slope
@@ -74,8 +80,8 @@ module rrect(w, h, t, r) {
 // Local coordinates: x across, y up the screen, z = 0 is the back face
 // (board side), z = face_t is the front.
 module front_piece() {
-  bx = bezel;                // board origin on the plate
-  by = bezel;
+  bx = board_x;
+  by = board_y;
   difference() {
     union() {
       rrect(face_w, face_h, face_t, corner_r);
@@ -154,8 +160,8 @@ module place_front() {
 
 // ---------------- board stand-in (preview only) ----------------
 module board() {
-  bx = bezel;
-  by = bezel;
+  bx = board_x;
+  by = board_y;
   color("gold") translate([bx, by, -pcb_t]) difference() {
     cube([pcb_w, pcb_h, pcb_t]);
     for (hx = [hole_inset, pcb_w - hole_inset], hy = [hole_inset, pcb_h - hole_inset])
