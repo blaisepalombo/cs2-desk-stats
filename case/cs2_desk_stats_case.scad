@@ -38,8 +38,8 @@ usb_y      = 25.0;   // MEASURE USB-C center from the board's bottom edge (right
 
 /* [Case] */
 tilt       = 15;     // screen leans back this many degrees
-bezel      = 4.0;    // minimum front border around the board
-floor_room = 5.0;    // extra border at the bottom so the board clears the floor
+bezel      = 2.6;    // minimum front border around the board (wall + clearance)
+floor_room = 2.0;    // extra border at the bottom so the board clears the floor
 skin       = 1.0;    // thin front over the glass border (slim bezel)
 window_margin = 0.6; // extra around the visible picture
 wall       = 2.2;
