@@ -20,7 +20,7 @@ DIGITS = "0123456789"
 # name, ttf, pixel size, characters
 FONTS = [
     ("FONT_HERO",      BOLD, 58,  DIGITS + "."),
-    ("FONT_VALUE",     BOLD, 27,  DIGITS + "$,.-"),
+    ("FONT_VALUE",     BOLD, 27,  DIGITS + "$,.-:"),
     ("FONT_LABEL",     SEMI, 10,  UPPER + DIGITS + " /.-:·"),
     ("FONT_SMALL",     SEMI, 11,  UPPER + DIGITS + " /.-:"),
     ("FONT_SMALL_B",   BOLD, 11,  UPPER + DIGITS + " "),

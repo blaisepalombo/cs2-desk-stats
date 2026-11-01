@@ -27,7 +27,7 @@
 
   Controls:
     - Tap:            switch between full stats and big kills/deaths view
-                      (or skip an ACE / streak screen)
+                      (or skip an ACE / MVP / streak screen)
     - Hold 1 second:  open the menu (switch view, turn screen off, close)
     - Screen off:     tap anywhere to wake it
   Power:
@@ -63,6 +63,7 @@ const uint32_t MULTI_FLASH_MS  = 600;   // longer green edge for the 3rd and 4th
 const uint32_t DEATH_FLASH_MS  = 700;   // coral edge on a death
 const uint32_t ACE_MS          = 4000;  // ACE screen
 const uint32_t STREAK_MS       = 1500;  // kill streak screen (deathmatch / arms race)
+const uint32_t MVP_MS          = 3000;  // round MVP screen
 const int      STREAK_STEP     = 5;     // show a streak screen every 5 kills without dying
 
 // ------------------------- CYD pins -------------------------
@@ -99,7 +100,6 @@ const uint16_t C_AMBER    = RGB(217, 178, 106);
 const uint16_t C_GOLD     = RGB(232, 195, 111);
 const uint16_t C_STREAKBG = RGB(61, 44, 23);
 const uint16_t C_STREAKTX = RGB(224, 185, 122);
-const uint16_t C_BUTTON   = RGB(34, 38, 46);
 const uint16_t C_RAY      = RGB(255, 200, 60);  // flashbang burst
 
 const int W = 320;
@@ -119,13 +119,13 @@ XPT2046_Touchscreen ts(XPT2046_CS, XPT2046_IRQ);
 enum BufferMode { BUF_HALVES, BUF_FULL8, BUF_DIRECT };
 enum View       { VIEW_FULL, VIEW_BIG };
 enum Power      { AWAKE, ASLEEP_AUTO, ASLEEP_MANUAL };
-enum Takeover   { TO_NONE, TO_ACE, TO_STREAK };
+enum Takeover   { TO_NONE, TO_ACE, TO_STREAK, TO_MVP };
 BufferMode bufMode = BUF_DIRECT;
 View  view  = VIEW_FULL;
 Power power = AWAKE;
 
 struct Stats {
-  int kills = 0, deaths = 0, assists = 0, score = 0;
+  int kills = 0, deaths = 0, assists = 0, score = 0, mvps = 0;
   int health = 0, money = 0, roundKills = 0, flashed = 0;
   int ctScore = 0, tScore = 0, round = 0;
   int streak = 0;          // kills since your last death
@@ -141,7 +141,8 @@ struct Stats {
 struct Rot { float c, s, ox, oy; };
 
 Stats s;
-int prevKills = -1, prevDeaths = -1, prevRoundKills = 0;
+int prevKills = -1, prevDeaths = -1, prevRoundKills = 0, prevMvps = -1;
+int pendingMvpRound = 0;       // MVP waiting for an ACE screen to finish (0 = none)
 String lastPhase = "";
 bool matchStarted = false;     // set when a new match begins
 uint32_t lastPacket = 0;       // last packet of any kind
@@ -151,7 +152,7 @@ uint16_t edgeColor = C_KILL;
 int      edgeStat = -1;        // hero number to brighten: 0 kills, 1 deaths
 Takeover takeover = TO_NONE;
 uint32_t takeoverUntil = 0;
-int      takeoverValue = 0;    // streak count, or the round of the ACE
+int      takeoverValue = 0;    // streak count, or the round of the ACE / MVP
 uint32_t ledUntil = 0;
 uint32_t lastFrame = 0;
 bool     dirty = true;
@@ -212,7 +213,7 @@ void wakeScreen() {
 }
 
 // ------------------------- Kill / death events -------------------------
-// Priority: ACE > streak screen > edge flashes. Nothing interrupts an ACE.
+// Priority: ACE > MVP / streak screen > edge flashes. Nothing interrupts an ACE.
 void edgeFlash(uint16_t color, uint32_t ms, int stat, bool r, bool g, bool b) {
   if (takeoverActive()) return;
   edgeColor = color;
@@ -256,9 +257,16 @@ void detectEvents() {
     }
   }
 
+  // MVP is awarded at the end of a round; if an ACE is still showing, it waits
+  if (prevMvps >= 0 && s.mvps > prevMvps && s.roundBased) {
+    if (takeover == TO_ACE && takeoverActive()) pendingMvpRound = s.round;
+    else startTakeover(TO_MVP, MVP_MS, s.round);
+  }
+
   prevKills = s.kills;
   prevDeaths = s.deaths;
   prevRoundKills = s.roundKills;
+  prevMvps = s.mvps;
 }
 
 // ------------------------- GSI receiver -------------------------
@@ -298,6 +306,8 @@ void handleGsi() {
     lastPhase = "";
     prevKills = prevDeaths = -1;  // left the match; reset event tracking
     prevRoundKills = 0;
+    prevMvps = -1;
+    pendingMvpRound = 0;
     s.streak = 0;
     return;
   }
@@ -331,6 +341,7 @@ void handleGsi() {
   s.deaths     = toInt(ms["deaths"]);
   s.assists    = toInt(ms["assists"]);
   s.score      = toInt(ms["score"]);
+  s.mvps       = toInt(ms["mvps"]);
   s.health     = toInt(st["health"]);
   s.money      = toInt(st["money"]);
   s.roundKills = toInt(st["round_kills"]);
@@ -357,6 +368,7 @@ void handleStatus() {
   out["score"]      = s.score;
   out["roundKills"] = s.roundKills;
   out["streak"]     = s.streak;
+  out["mvps"]       = s.mvps;
   out["power"]      = power == AWAKE ? "awake" : (power == ASLEEP_AUTO ? "auto-off" : "manual-off");
   out["lastPacketMsAgo"] = lastPacket ? (long)(millis() - lastPacket) : -1L;
   out["freeHeap"]   = ESP.getFreeHeap();
@@ -485,18 +497,24 @@ void iconPlus(TFT_eSPI* g, int x, int y, uint16_t c) {
 }
 
 // ------------------------- Screens -------------------------
+// Idle screen between matches; the address is what goes in the CS2 .cfg
 void drawWaiting(TFT_eSPI* g) {
-  useFont(g, nullptr);
   g->fillRect(0, 0, W, H, C_BG);
-  g->setTextDatum(MC_DATUM);
-  g->setTextColor(C_TEXT, C_BG);
-  g->drawString("Waiting for CS2...", W / 2, 80, 4);
-  g->setTextColor(C_DIM, C_BG);
-  g->drawString("Put this address in your CS2 .cfg file:", W / 2, 130, 2);
-  g->setTextColor(C_GOLD, C_BG);
-  g->drawString("http://" + WiFi.localIP().toString() + ":" + String(GSI_PORT), W / 2, 158, 4);
-  g->setTextColor(C_DIM, C_BG);
-  g->drawString("Hold the screen for the menu", W / 2, 215, 2);
+  useFont(g, FONT_SMALL);
+  drawText(g, "CS2 DESK STATS", 16, 24, C_DIM, C_BG, 1.5f);
+  drawRight(g, "HOLD FOR MENU", 304, 24, C_DIM, C_BG, 1.5f);
+  g->fillRect(16, 40, 288, 1, C_LINE);
+
+  useFont(g, FONT_TAKELABEL);
+  drawCentered(g, "WAITING FOR A MATCH", W / 2, 106, C_TEXT, C_BG, 3);
+  useFont(g, FONT_CAPTION);
+  drawCentered(g, "JOIN A GAME TO SEE YOUR STATS", W / 2, 126, C_DIM, C_BG, 2);
+
+  g->fillRect(16, 176, 288, 1, C_LINE);
+  useFont(g, FONT_LABEL);
+  drawCentered(g, "DEVICE ADDRESS", W / 2, 196, C_DIM, C_BG, 1.5f);
+  useFont(g, FONT_VALUE);
+  drawCentered(g, WiFi.localIP().toString() + ":" + String(GSI_PORT), W / 2, 224, C_TEXT, C_BG);
 }
 
 // Thick straight line as two triangles (safe on 8-bit sprites)
@@ -618,30 +636,49 @@ void drawStreak(TFT_eSPI* g) {
   drawCentered(g, "KILL STREAK", W / 2, 174, C_STREAKTX, C_STREAKBG, 5);
 }
 
-// Menu buttons: x 20..300, rows starting at y 40 / 100 / 160, 50 tall
-const int MENU_X = 20, MENU_W = 280, MENU_H = 50;
-const int MENU_Y[3] = {40, 100, 160};
+// Round MVP: gold star, then the round it was earned in
+void drawMvp(TFT_eSPI* g) {
+  g->fillRect(0, 0, W, H, C_BG);
+  const float cx = W / 2, cy = 88, outer = 38, inner = 15;
+  float px[10], py[10];
+  for (int i = 0; i < 10; i++) {
+    float a = (-90 + i * 36) * DEG_TO_RAD, r = (i % 2) ? inner : outer;
+    px[i] = cx + cosf(a) * r;
+    py[i] = cy + sinf(a) * r;
+  }
+  for (int i = 0; i < 10; i++) {
+    int j = (i + 1) % 10;
+    g->fillTriangle(lroundf(cx), lroundf(cy), lroundf(px[i]), lroundf(py[i]), lroundf(px[j]), lroundf(py[j]), C_GOLD);
+  }
+  useFont(g, FONT_TAKELABEL);
+  drawCentered(g, "ROUND MVP", W / 2, 164, C_TEXT, C_BG, 5);
+  useFont(g, FONT_CAPTION);
+  drawCentered(g, "ROUND " + String(takeoverValue), W / 2, 190, C_DIM, C_BG, 2);
+}
+
+// Menu buttons: outlined, full width, rows at y 52 / 108 / 164, 48 tall.
+// Outlines instead of filled gray: dark fills turn green on this panel at an angle.
+const int MENU_X = 16, MENU_W = 288, MENU_H = 48;
+const int MENU_Y[3] = {52, 108, 164};
+const uint16_t C_OUTLINE = RGB(58, 63, 71);
 
 void drawMenu(TFT_eSPI* g) {
-  useFont(g, nullptr);
   g->fillRect(0, 0, W, H, C_BG);
-  g->setTextDatum(MC_DATUM);
-  g->setTextColor(C_DIM, C_BG);
-  g->drawString("Menu", W / 2, 20, 2);
+  useFont(g, FONT_SMALL);
+  drawText(g, "MENU", 16, 24, C_DIM, C_BG, 1.5f);
+  g->fillRect(16, 40, 288, 1, C_LINE);
 
-  const char* labels[3] = {
-    view == VIEW_FULL ? "Big view" : "Full view",
-    "Turn screen off",
-    "Close"
-  };
+  const char* labels[3] = { view == VIEW_FULL ? "BIG VIEW" : "FULL VIEW", "SCREEN OFF", "CLOSE" };
+  const uint16_t colors[3] = { C_TEXT, C_DEATH, C_DIM };
+  useFont(g, FONT_TAKELABEL);
   for (int i = 0; i < 3; i++) {
-    g->fillRoundRect(MENU_X, MENU_Y[i], MENU_W, MENU_H, 10, C_BUTTON);
-    g->setTextColor(i == 1 ? C_DEATH : C_TEXT, C_BUTTON);
-    g->drawString(labels[i], W / 2, MENU_Y[i] + MENU_H / 2, 4);
+    g->fillSmoothRoundRect(MENU_X, MENU_Y[i], MENU_W, MENU_H, 10, C_OUTLINE, C_BG);
+    g->fillSmoothRoundRect(MENU_X + 2, MENU_Y[i] + 2, MENU_W - 4, MENU_H - 4, 8, C_BG, C_OUTLINE);
+    drawCentered(g, labels[i], W / 2, MENU_Y[i] + 32, colors[i], C_BG, 2);
   }
 
-  g->setTextColor(C_DIM, C_BG);
-  g->drawString("When the screen is off, tap to wake it", W / 2, 226, 2);
+  useFont(g, FONT_LABEL);
+  drawCentered(g, "TAP TO WAKE A SLEEPING SCREEN", W / 2, 230, C_DIM, C_BG, 1.5f);
 }
 
 int menuHit(int x, int y) {
@@ -794,8 +831,9 @@ void drawFrame(TFT_eSPI* g) {
   } else if (isStale()) {
     drawWaiting(g);
   } else if (takeoverActive()) {
-    if (takeover == TO_ACE) drawAce(g);
-    else                    drawStreak(g);
+    if (takeover == TO_ACE)      drawAce(g);
+    else if (takeover == TO_MVP) drawMvp(g);
+    else                         drawStreak(g);
   } else if (s.isMe && s.flashed > 0) {
     drawFlashed(g);
   } else if (view == VIEW_FULL) {
@@ -855,7 +893,7 @@ void openMenu() {
 }
 
 void onTap(int x, int y) {
-  if (!menuOpen && takeoverActive()) {  // tap skips an ACE / streak screen
+  if (!menuOpen && takeoverActive()) {  // tap skips an ACE / MVP / streak screen
     takeoverUntil = 0;
     ledUntil = millis();
     dirty = true;
@@ -988,6 +1026,12 @@ void loop() {
   if (menuOpen && now - menuOpenedAt > MENU_TIMEOUT_MS) {
     menuOpen = false;
     dirty = true;
+  }
+
+  // A queued MVP screen starts once the ACE screen is done
+  if (pendingMvpRound && !takeoverActive()) {
+    startTakeover(TO_MVP, MVP_MS, pendingMvpRound);
+    pendingMvpRound = 0;
   }
 
   // LED off when its flash ends
