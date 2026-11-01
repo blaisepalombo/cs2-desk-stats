@@ -34,9 +34,10 @@ Tip: give the device a fixed IP in your router settings (DHCP reservation) so th
 - **Screen off?** Tap anywhere to wake it.
 - **Auto on/off:** the screen turns itself off after 5 minutes without a match and wakes on its own when a match starts. If you turned it off from the menu, it stays off for the rest of that match and wakes again for your next one. Change the timing with `SLEEP_AFTER_MS` at the top of the sketch.
 - **Taps landing in the wrong spot on the menu?** Adjust the `TOUCH_X_MIN` / `TOUCH_X_MAX` / `TOUCH_Y_MIN` / `TOUCH_Y_MAX` values at the top of the sketch.
-- Screen and the on-board LED flash **green on a kill**, **red on death**; screen goes **white when you're flashbanged**.
-- **3K / 4K / ACE** banner for big rounds, plus health bar, K/D, MVPs and round kills.
-- Stats freeze (with "SPECTATING") while you watch teammates after dying.
+- The screen edge and the on-board LED flash **green on a kill** and **red on a death**; a flashbang shows a **flashbang screen**.
+- An **ACE** (5 kills in one round) gets its own gold screen; in Deathmatch and Arms Race, every **5-kill streak** gets an amber screen. Tap to skip.
+- Bottom row shows health, cash, round and K/D (score and kill streak instead of cash and round in Deathmatch / Arms Race).
+- Stats freeze with a **SPECTATING** badge while you watch teammates after dying.
 
 ## Network requirements
 - The device only joins **2.4 GHz** Wi-Fi with a normal password. It can't sign in to Wi-Fi that uses a login web page (common in student housing and campus networks).
@@ -46,7 +47,7 @@ Tip: give the device a fixed IP in your router settings (DHCP reservation) so th
 - **White or garbled screen:** you probably have the two-port CYD. In `User_Setup.h`, swap `ILI9341_2_DRIVER` for `ST7789_DRIVER`.
 - **Colors inverted (dark looks light):** set `INVERT_DISPLAY = true` in the sketch.
 - **Nothing updates in-game:** open `http://<device-ip>:3000/status` in a browser. If `lastPacketMsAgo` is `-1`, CS2 isn't reaching the device — check the `uri`, token and that the PC and device are on the same network.
-- **Screen flickers:** the board ran short of memory for its screen buffer. `/status` will show `"sprite": false`. It still works; flicker is cosmetic.
+- **Screen flickers or colors look banded:** the board ran short of memory for its screen buffer. `/status` shows `"buffer"` as `8-bit` or `direct` instead of `16-bit halves`. It still works; it's cosmetic.
 
 ## Not included (on purpose)
 - **Bomb timer** — CS2 deliberately delays the bomb-plant signal for players, so an accurate countdown isn't possible.

@@ -1,8 +1,8 @@
 /*
-  CS2 Desk Stats — v1.2 firmware for the "Cheap Yellow Display" (CYD)
+  CS2 Desk Stats — v1.3 firmware for the "Cheap Yellow Display" (CYD)
   ------------------------------------------------------------
   A standalone desk display for Counter-Strike 2 that shows your
-  live kills / deaths / assists, K/D, round kills and health.
+  live kills / deaths / assists, health, cash, round and K/D.
 
   How it works:
     CS2's official Game State Integration (GSI) POSTs JSON about the
@@ -22,8 +22,12 @@
     - WiFiManager          (tzapu)
     - ArduinoJson          (Benoit Blanchon, v7)
 
+  Fonts: Barlow Condensed (SIL Open Font License), converted into
+  fonts.h by tools/make_fonts.py.
+
   Controls:
     - Tap:            switch between full stats and big kills/deaths view
+                      (or skip an ACE / streak screen)
     - Hold 1 second:  open the menu (switch view, turn screen off, close)
     - Screen off:     tap anywhere to wake it
   Power:
@@ -40,6 +44,7 @@
 #include <SPI.h>
 #include <TFT_eSPI.h>
 #include <XPT2046_Touchscreen.h>
+#include "fonts.h"
 
 // ------------------------- Settings -------------------------
 const char*    AUTH_TOKEN      = "change-me-123"; // must match the .cfg file
@@ -51,6 +56,14 @@ const uint32_t LONG_PRESS_MS   = 800;             // hold this long to open the 
 const uint32_t MENU_TIMEOUT_MS = 8000;            // menu closes itself after this
 const uint32_t FRAME_MS        = 50;              // fastest redraw rate
 const uint32_t REFRESH_MS      = 1000;            // redraw at least this often
+
+// Kill / death feedback
+const uint32_t KILL_FLASH_MS   = 250;   // green edge on a kill
+const uint32_t MULTI_FLASH_MS  = 600;   // longer green edge for the 3rd and 4th kill of a round
+const uint32_t DEATH_FLASH_MS  = 700;   // coral edge on a death
+const uint32_t ACE_MS          = 4000;  // ACE screen
+const uint32_t STREAK_MS       = 1500;  // kill streak screen (deathmatch / arms race)
+const int      STREAK_STEP     = 5;     // show a streak screen every 5 kills without dying
 
 // ------------------------- CYD pins -------------------------
 // Touch controller sits on its own SPI bus
@@ -70,43 +83,57 @@ const uint32_t REFRESH_MS      = 1000;            // redraw at least this often
 #define LED_B 17
 
 // ------------------------- Colors (RGB565) -------------------------
+// Muted palette on true black (the TN panel keeps black black at any angle)
 #define RGB(r, g, b) (uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3))
-const uint16_t C_BG      = RGB(12, 14, 18);
-const uint16_t C_TEXT    = RGB(235, 235, 235);
-const uint16_t C_DIM     = RGB(120, 125, 135);
-const uint16_t C_KILL    = RGB(80, 220, 120);
-const uint16_t C_DEATH   = RGB(235, 80, 80);
-const uint16_t C_ASSIST  = RGB(110, 160, 255);
-const uint16_t C_GOLD    = RGB(255, 200, 60);
-const uint16_t C_HPBACK  = RGB(40, 44, 52);
-const uint16_t C_BUTTON  = RGB(34, 38, 46);
-const uint16_t C_KILLBG  = RGB(20, 90, 45);
-const uint16_t C_DEATHBG = RGB(100, 20, 20);
+const uint16_t C_BG       = RGB(0, 0, 0);
+const uint16_t C_TEXT     = RGB(236, 233, 228);
+const uint16_t C_DIM      = RGB(139, 144, 151);
+const uint16_t C_LINE     = RGB(42, 46, 52);
+const uint16_t C_KILL     = RGB(140, 192, 143);
+const uint16_t C_KILL_HI  = RGB(196, 236, 198);
+const uint16_t C_DEATH    = RGB(224, 127, 112);
+const uint16_t C_DEATH_HI = RGB(255, 179, 168);
+const uint16_t C_CT       = RGB(138, 164, 200);
+const uint16_t C_T        = RGB(217, 164, 95);
+const uint16_t C_AMBER    = RGB(217, 178, 106);
+const uint16_t C_GOLD     = RGB(232, 195, 111);
+const uint16_t C_STREAKBG = RGB(61, 44, 23);
+const uint16_t C_STREAKTX = RGB(224, 185, 122);
+const uint16_t C_BUTTON   = RGB(34, 38, 46);
+const uint16_t C_RAY      = RGB(255, 200, 60);  // flashbang burst
 
 const int W = 320;
 const int H = 240;
+const int HALF_H = H / 2;
 
 // ------------------------- State -------------------------
 TFT_eSPI    tft;
 TFT_eSprite spr(&tft);
-bool        spriteOk = false;
 WebServer   server(GSI_PORT);
 
 SPIClass            touchSPI(VSPI);
 XPT2046_Touchscreen ts(XPT2046_CS, XPT2046_IRQ);
 
-enum View  { VIEW_FULL, VIEW_BIG };
-enum Power { AWAKE, ASLEEP_AUTO, ASLEEP_MANUAL };
+// How frames reach the screen. The CYD has no PSRAM, so a full 16-bit
+// buffer (150 KB) doesn't fit; two 16-bit halves do, and keep full color.
+enum BufferMode { BUF_HALVES, BUF_FULL8, BUF_DIRECT };
+enum View       { VIEW_FULL, VIEW_BIG };
+enum Power      { AWAKE, ASLEEP_AUTO, ASLEEP_MANUAL };
+enum Takeover   { TO_NONE, TO_ACE, TO_STREAK };
+BufferMode bufMode = BUF_DIRECT;
 View  view  = VIEW_FULL;
 Power power = AWAKE;
 
 struct Stats {
-  int kills = 0, deaths = 0, assists = 0, mvps = 0;
-  int health = 0, roundKills = 0, roundHs = 0, flashed = 0;
-  int ctScore = 0, tScore = 0;
+  int kills = 0, deaths = 0, assists = 0, score = 0;
+  int health = 0, money = 0, roundKills = 0, flashed = 0;
+  int ctScore = 0, tScore = 0, round = 0;
+  int streak = 0;          // kills since your last death
   String map = "";
-  bool inMatch = false;   // a map is loaded
-  bool isMe = true;       // false while spectating someone else
+  String mode = "";
+  bool roundBased = true;  // false in deathmatch / arms race
+  bool inMatch = false;    // a map is loaded
+  bool isMe = true;        // false while spectating someone else
 };
 
 // Rotation about a point, so shapes can be drawn upright and tilted on screen.
@@ -114,20 +141,25 @@ struct Stats {
 struct Rot { float c, s, ox, oy; };
 
 Stats s;
-int prevKills = -1, prevDeaths = -1;
+int prevKills = -1, prevDeaths = -1, prevRoundKills = 0;
 String lastPhase = "";
 bool matchStarted = false;     // set when a new match begins
 uint32_t lastPacket = 0;       // last packet of any kind
 uint32_t lastMatchPacket = 0;  // last packet while in a match (drives auto-sleep)
-uint32_t flashUntil = 0;
-uint16_t flashColor = C_BG;
+uint32_t edgeUntil = 0;        // colored edge flash (kill / death)
+uint16_t edgeColor = C_KILL;
+int      edgeStat = -1;        // hero number to brighten: 0 kills, 1 deaths
+Takeover takeover = TO_NONE;
+uint32_t takeoverUntil = 0;
+int      takeoverValue = 0;    // streak count, or the round of the ACE
 uint32_t ledUntil = 0;
 uint32_t lastFrame = 0;
 bool     dirty = true;
-bool     wasFlashing = false;
+bool     wasEffect = false;
 bool     wasStale = true;
 bool     menuOpen = false;
 uint32_t menuOpenedAt = 0;
+const uint8_t* loadedFont = nullptr;
 
 // CS2 sometimes sends numbers as strings ("5"), so accept both.
 int toInt(JsonVariantConst v) {
@@ -140,11 +172,21 @@ bool isStale() {
   return (lastPacket == 0) || (millis() - lastPacket > STALE_MS) || !s.inMatch;
 }
 
+bool takeoverActive() {
+  return takeover != TO_NONE && millis() < takeoverUntil;
+}
+
 // ------------------------- LED / backlight / power -------------------------
 void setLed(bool r, bool g, bool b) {
   digitalWrite(LED_R, r ? LOW : HIGH);
   digitalWrite(LED_G, g ? LOW : HIGH);
   digitalWrite(LED_B, b ? LOW : HIGH);
+}
+
+void ledPulse(bool r, bool g, bool b, uint32_t ms) {
+  if (power != AWAKE) return;
+  ledUntil = millis() + ms;
+  setLed(r, g, b);
 }
 
 void setBacklight(bool on) {
@@ -169,17 +211,68 @@ void wakeScreen() {
   dirty = true;
 }
 
-void triggerFlash(uint16_t color, uint32_t ms, bool r, bool g, bool b) {
-  flashColor = color;
-  flashUntil = millis() + ms;
-  if (power == AWAKE) {
-    ledUntil = millis() + ms;
-    setLed(r, g, b);
-  }
+// ------------------------- Kill / death events -------------------------
+// Priority: ACE > streak screen > edge flashes. Nothing interrupts an ACE.
+void edgeFlash(uint16_t color, uint32_t ms, int stat, bool r, bool g, bool b) {
+  if (takeoverActive()) return;
+  edgeColor = color;
+  edgeStat = stat;
+  edgeUntil = millis() + ms;
+  ledPulse(r, g, b, ms);
   dirty = true;
 }
 
+void startTakeover(Takeover kind, uint32_t ms, int value) {
+  if (takeover == TO_ACE && takeoverActive()) return;
+  takeover = kind;
+  takeoverValue = value;
+  takeoverUntil = millis() + ms;
+  edgeUntil = 0;
+  ledPulse(true, true, false, ms);  // gold
+  dirty = true;
+}
+
+// Called once per packet with your own fresh stats
+void detectEvents() {
+  if (prevKills >= 0 && s.kills < prevKills) s.streak = 0;  // new match, counters reset
+
+  if (prevDeaths >= 0 && s.deaths > prevDeaths) {
+    s.streak = 0;
+    edgeFlash(C_DEATH, DEATH_FLASH_MS, 1, true, false, false);
+  }
+
+  if (prevKills >= 0 && s.kills > prevKills) {
+    int before = s.streak;
+    s.streak += s.kills - prevKills;
+    bool ace = s.roundBased && s.roundKills >= 5 && prevRoundKills < 5;
+    bool streakHit = !s.roundBased && s.streak / STREAK_STEP > before / STREAK_STEP;
+    if (ace) {
+      startTakeover(TO_ACE, ACE_MS, s.round);
+    } else if (streakHit) {
+      startTakeover(TO_STREAK, STREAK_MS, (s.streak / STREAK_STEP) * STREAK_STEP);
+    } else {
+      bool multi = s.roundBased && s.roundKills >= 3;
+      edgeFlash(C_KILL, multi ? MULTI_FLASH_MS : KILL_FLASH_MS, 0, false, true, false);
+    }
+  }
+
+  prevKills = s.kills;
+  prevDeaths = s.deaths;
+  prevRoundKills = s.roundKills;
+}
+
 // ------------------------- GSI receiver -------------------------
+// "de_mirage" -> "MIRAGE", "workshop/123/ar_baggage" -> "BAGGAGE"
+String prettyMap(String name) {
+  int slash = name.lastIndexOf('/');
+  if (slash >= 0) name = name.substring(slash + 1);
+  int us = name.indexOf('_');
+  if (us > 0 && us <= 3) name = name.substring(us + 1);
+  name.replace('_', ' ');
+  name.toUpperCase();
+  return name;
+}
+
 void handleGsi() {
   if (!server.hasArg("plain")) {
     server.send(400, "text/plain", "no body");
@@ -199,26 +292,30 @@ void handleGsi() {
   dirty = true;
 
   // Map / score
-  JsonVariantConst map = doc["map"];
-  if (map.isNull()) {
+  JsonVariantConst mapInfo = doc["map"];
+  if (mapInfo.isNull()) {
     s.inMatch = false;
     lastPhase = "";
     prevKills = prevDeaths = -1;  // left the match; reset event tracking
+    prevRoundKills = 0;
+    s.streak = 0;
     return;
   }
 
   // Detect the start of a new match: joining a map, or a fresh warmup
-  String phase = map["phase"] | "";
+  String phase = mapInfo["phase"] | "";
   if (!s.inMatch || (phase == "warmup" && lastPhase != "warmup")) matchStarted = true;
   lastPhase = phase;
 
   s.inMatch = true;
   lastMatchPacket = millis();
-  String mapName = map["name"] | "";
-  if (mapName.startsWith("de_") || mapName.startsWith("cs_")) mapName = mapName.substring(3);
-  s.map = mapName;
-  s.ctScore = toInt(map["team_ct"]["score"]);
-  s.tScore  = toInt(map["team_t"]["score"]);
+  s.map = prettyMap(mapInfo["name"] | "");
+  s.mode = mapInfo["mode"] | "";
+  s.roundBased = !(s.mode == "deathmatch" || s.mode.startsWith("gungame") || s.mode == "armsrace");
+  s.ctScore = toInt(mapInfo["team_ct"]["score"]);
+  s.tScore  = toInt(mapInfo["team_t"]["score"]);
+  // "round" counts finished rounds; show the one being played
+  s.round   = toInt(mapInfo["round"]) + (phase == "gameover" ? 0 : 1);
 
   // When you're dead, CS2 reports the player you're spectating.
   // Only count stats when the player is you (Steam IDs match).
@@ -233,17 +330,13 @@ void handleGsi() {
   s.kills      = toInt(ms["kills"]);
   s.deaths     = toInt(ms["deaths"]);
   s.assists    = toInt(ms["assists"]);
-  s.mvps       = toInt(ms["mvps"]);
+  s.score      = toInt(ms["score"]);
   s.health     = toInt(st["health"]);
+  s.money      = toInt(st["money"]);
   s.roundKills = toInt(st["round_kills"]);
-  s.roundHs    = toInt(st["round_killhs"]);
   s.flashed    = toInt(st["flashed"]);
 
-  // Kill / death events (counters reset to 0 on a new match, which we ignore)
-  if (prevKills >= 0 && s.kills > prevKills)    triggerFlash(C_KILLBG, 250, false, true, false);
-  if (prevDeaths >= 0 && s.deaths > prevDeaths) triggerFlash(C_DEATHBG, 700, true, false, false);
-  prevKills  = s.kills;
-  prevDeaths = s.deaths;
+  detectEvents();
 }
 
 // Handy for debugging from a browser: http://<device-ip>:3000/status
@@ -252,23 +345,136 @@ void handleStatus() {
   out["inMatch"]    = s.inMatch;
   out["isMe"]       = s.isMe;
   out["map"]        = s.map;
+  out["mode"]       = s.mode;
+  out["roundBased"] = s.roundBased;
   out["phase"]      = lastPhase;
+  out["round"]      = s.round;
   out["kills"]      = s.kills;
   out["deaths"]     = s.deaths;
   out["assists"]    = s.assists;
   out["health"]     = s.health;
+  out["money"]      = s.money;
+  out["score"]      = s.score;
   out["roundKills"] = s.roundKills;
+  out["streak"]     = s.streak;
   out["power"]      = power == AWAKE ? "awake" : (power == ASLEEP_AUTO ? "auto-off" : "manual-off");
   out["lastPacketMsAgo"] = lastPacket ? (long)(millis() - lastPacket) : -1L;
   out["freeHeap"]   = ESP.getFreeHeap();
-  out["sprite"]     = spriteOk;
+  out["buffer"]     = bufMode == BUF_HALVES ? "16-bit halves" : (bufMode == BUF_FULL8 ? "8-bit" : "direct");
   String body;
   serializeJson(out, body);
   server.send(200, "application/json", body);
 }
 
-// ------------------------- Drawing -------------------------
+// ------------------------- Smooth text -------------------------
+// Barlow Condensed fonts from fonts.h, drawn glyph by glyph so we get
+// letter spacing and can center text by its visible ink, not its box.
+void useFont(TFT_eSPI* g, const uint8_t* font) {
+  if (loadedFont == font) return;
+  if (loadedFont) g->unloadFont();
+  if (font) g->loadFont(font);
+  loadedFont = font;
+}
+
+// Reads one character from a UTF-8 string (enough for "·")
+uint16_t nextCode(const String& t, unsigned& i) {
+  uint8_t c = t[i++];
+  if (c < 0x80) return c;
+  if ((c & 0xE0) == 0xC0 && i < t.length()) return ((c & 0x1F) << 6) | (t[i++] & 0x3F);
+  return '?';
+}
+
+float advanceOf(TFT_eSPI* g, uint16_t code) {
+  uint16_t gi;
+  if (g->getUnicodeIndex(code, &gi)) return g->gxAdvance[gi];
+  return g->gFont.spaceWidth;
+}
+
+// Width from the first character's pen position to the last one's advance
+float textWidth(TFT_eSPI* g, const String& t, float spacing = 0) {
+  float w = 0;
+  int n = 0;
+  for (unsigned i = 0; i < t.length();) { w += advanceOf(g, nextCode(t, i)); n++; }
+  return n ? w + spacing * (n - 1) : 0;
+}
+
+// Left / right edges of the visible ink, relative to the starting pen position
+void inkBounds(TFT_eSPI* g, const String& t, float spacing, float& left, float& right) {
+  float pen = 0;
+  left = 1e6; right = -1e6;
+  for (unsigned i = 0; i < t.length();) {
+    uint16_t code = nextCode(t, i);
+    uint16_t gi;
+    if (code != ' ' && g->getUnicodeIndex(code, &gi) && g->gWidth[gi] > 0) {
+      left  = min(left, pen + g->gdX[gi]);
+      right = max(right, pen + g->gdX[gi] + g->gWidth[gi]);
+    }
+    pen += advanceOf(g, code) + spacing;
+  }
+  if (left > right) left = right = 0;
+}
+
+// Draws text with its baseline at y; returns the pen position after it
+float drawText(TFT_eSPI* g, const String& t, float x, int y, uint16_t fg, uint16_t bg, float spacing = 0) {
+  g->setTextColor(fg, bg, false);
+  int top = y - g->gFont.maxAscent;
+  for (unsigned i = 0; i < t.length();) {
+    uint16_t code = nextCode(t, i);
+    uint16_t gi;
+    if (code != ' ' && g->getUnicodeIndex(code, &gi)) {
+      g->setCursor(lroundf(x), top);
+      g->drawGlyph(code);
+    }
+    x += advanceOf(g, code) + spacing;
+  }
+  return x;
+}
+
+void drawRight(TFT_eSPI* g, const String& t, int right, int y, uint16_t fg, uint16_t bg, float spacing = 0) {
+  drawText(g, t, right - textWidth(g, t, spacing), y, fg, bg, spacing);
+}
+
+// Centers the visible ink on cx (so "14" lines up with the label under it)
+void drawCentered(TFT_eSPI* g, const String& t, int cx, int y, uint16_t fg, uint16_t bg, float spacing = 0) {
+  float l, r;
+  inkBounds(g, t, spacing, l, r);
+  drawText(g, t, cx - (l + r) / 2, y, fg, bg, spacing);
+}
+
+String withCommas(int n) {
+  String digits = String(abs(n)), out = "";
+  for (int i = 0; i < (int)digits.length(); i++) {
+    if (i && (digits.length() - i) % 3 == 0) out += ',';
+    out += digits[i];
+  }
+  return (n < 0 ? "-" : "") + out;
+}
+
+// ------------------------- Icons (10 px) -------------------------
+void iconCrosshair(TFT_eSPI* g, int x, int y, uint16_t c) {
+  g->drawSmoothCircle(x + 5, y + 5, 3, c, C_BG);
+  g->fillRect(x + 5, y, 1, 2, c);
+  g->fillRect(x + 5, y + 9, 1, 2, c);
+  g->fillRect(x, y + 5, 2, 1, c);
+  g->fillRect(x + 9, y + 5, 2, 1, c);
+}
+
+// Skull at any scale: round head, jaw block, two eye holes
+void iconSkull(TFT_eSPI* g, float x, float y, float k, uint16_t c, uint16_t bg) {
+  g->fillSmoothCircle(lroundf(x + 5 * k), lroundf(y + 4.8f * k), lroundf(4.3f * k), c, bg);
+  g->fillRect(lroundf(x + 2.5f * k), lroundf(y + 6 * k), lroundf(5 * k), lroundf(3.5f * k), c);
+  g->fillSmoothCircle(lroundf(x + 3.4f * k), lroundf(y + 4.7f * k), max(1L, lroundf(1.1f * k)), bg, c);
+  g->fillSmoothCircle(lroundf(x + 6.6f * k), lroundf(y + 4.7f * k), max(1L, lroundf(1.1f * k)), bg, c);
+}
+
+void iconPlus(TFT_eSPI* g, int x, int y, uint16_t c) {
+  g->fillRect(x + 4, y + 1, 2, 8, c);
+  g->fillRect(x + 1, y + 4, 8, 2, c);
+}
+
+// ------------------------- Screens -------------------------
 void drawWaiting(TFT_eSPI* g) {
+  useFont(g, nullptr);
   g->fillRect(0, 0, W, H, C_BG);
   g->setTextDatum(MC_DATUM);
   g->setTextColor(C_TEXT, C_BG);
@@ -356,7 +562,7 @@ void drawFlashed(TFT_eSPI* g) {
       float x0, y0, x1, y1;
       rotPt(r, cx + dx * 76, cy + dy * 76, x0, y0);
       rotPt(r, cx + dx * 104, cy + dy * 104, x1, y1);
-      thickLine(g, x0, y0, x1, y1, 6, C_GOLD);
+      thickLine(g, x0, y0, x1, y1, 6, C_RAY);
     }
   }
 
@@ -379,11 +585,33 @@ void drawFlashed(TFT_eSPI* g) {
   rotTri(g, r, cx + 15, 34, cx + 15, 42, cx + 28, 50, FUZE);
 }
 
+// ACE: gold "ACE", five skulls for the whole enemy team, round caption
+void drawAce(TFT_eSPI* g) {
+  g->fillRect(0, 0, W, H, C_BG);
+  useFont(g, FONT_ACE);
+  drawCentered(g, "ACE", W / 2, 132, C_GOLD, C_BG);
+  const float k = 1.8f, size = 10 * k, gap = 8;
+  float x = W / 2 - (5 * size + 4 * gap) / 2;
+  for (int i = 0; i < 5; i++) iconSkull(g, x + i * (size + gap), 158, k, C_TEXT, C_BG);
+  useFont(g, FONT_CAPTION);
+  drawCentered(g, "5 KILLS · ROUND " + String(takeoverValue), W / 2, 212, C_DIM, C_BG, 2);
+}
+
+// Kill streak (deathmatch / arms race): big number on deep amber
+void drawStreak(TFT_eSPI* g) {
+  g->fillRect(0, 0, W, H, C_STREAKBG);
+  useFont(g, FONT_TAKE);
+  drawCentered(g, String(takeoverValue), W / 2, 138, C_TEXT, C_STREAKBG);
+  useFont(g, FONT_TAKELABEL);
+  drawCentered(g, "KILL STREAK", W / 2, 174, C_STREAKTX, C_STREAKBG, 5);
+}
+
 // Menu buttons: x 20..300, rows starting at y 40 / 100 / 160, 50 tall
 const int MENU_X = 20, MENU_W = 280, MENU_H = 50;
 const int MENU_Y[3] = {40, 100, 160};
 
 void drawMenu(TFT_eSPI* g) {
+  useFont(g, nullptr);
   g->fillRect(0, 0, W, H, C_BG);
   g->setTextDatum(MC_DATUM);
   g->setTextColor(C_DIM, C_BG);
@@ -412,107 +640,161 @@ int menuHit(int x, int y) {
   return -1;
 }
 
-void drawTopBar(TFT_eSPI* g, uint16_t bg) {
-  g->setTextColor(C_DIM, bg);
-  g->setTextDatum(ML_DATUM);
-  g->drawString(s.map.length() ? s.map : String("CS2"), 10, 16, 2);
-  g->setTextDatum(MR_DATUM);
-  g->drawString("CT " + String(s.ctScore) + " - " + String(s.tScore) + " T", W - 10, 16, 2);
+// Top bar: map on the left; team score (or mode name) on the right;
+// a white SPECTATING badge in the middle while you're dead.
+void drawTopBar(TFT_eSPI* g) {
+  useFont(g, FONT_SMALL);
+  drawText(g, s.map.length() ? s.map : String("CS2"), 16, 24, C_DIM, C_BG, 1.5f);
 
-  g->setTextDatum(MC_DATUM);
-  if (s.roundKills >= 3) {
-    String banner = (s.roundKills >= 5) ? "ACE!" : String(s.roundKills) + "K!";
-    g->setTextColor(C_GOLD, bg);
-    g->drawString(banner, W / 2, 17, 4);
-  } else if (!s.isMe) {
-    g->setTextColor(C_DIM, bg);
-    g->drawString("SPECTATING", W / 2, 16, 2);
+  if (s.roundBased) {
+    useFont(g, FONT_SCORE);
+    String a = "CT ", b = String(s.ctScore), c = " : ", d = String(s.tScore), e = " T";
+    float x = 304 - textWidth(g, a + b + c + d + e);
+    x = drawText(g, a, x, 24, C_DIM, C_BG);
+    x = drawText(g, b, x, 24, C_CT, C_BG);
+    x = drawText(g, c, x, 24, C_DIM, C_BG);
+    x = drawText(g, d, x, 24, C_T, C_BG);
+    drawText(g, e, x, 24, C_DIM, C_BG);
+  } else {
+    String name = s.mode == "deathmatch" ? "DEATHMATCH" : (s.mode.startsWith("gungame") ? "ARMS RACE" : s.mode);
+    name.toUpperCase();
+    drawRight(g, name, 304, 24, C_DIM, C_BG, 1.5f);
   }
+
+  if (!s.isMe) {
+    useFont(g, FONT_SMALL_B);
+    float l, r;
+    inkBounds(g, "SPECTATING", 1.5f, l, r);
+    float w = r - l;
+    g->fillSmoothRoundRect(lroundf(W / 2 - w / 2 - 10), 10, lroundf(w + 20), 19, 9, C_TEXT, C_BG);
+    drawCentered(g, "SPECTATING", W / 2, 24, TFT_BLACK, C_TEXT, 1.5f);
+  }
+
+  g->fillRect(16, 40, 288, 1, C_LINE);
 }
 
-float kdRatio() {
-  return s.deaths == 0 ? (float)s.kills : (float)s.kills / (float)s.deaths;
+// Icon + spaced label, centered as one group
+void drawHeroLabel(TFT_eSPI* g, int cx, int y, int icon, const String& text, uint16_t iconColor) {
+  float w = textWidth(g, text, 1.5f);
+  int x = lroundf(cx - (14 + w) / 2);
+  if (icon == 0) iconCrosshair(g, x, y - 9, iconColor);
+  if (icon == 1) iconSkull(g, x, y - 9, 1, iconColor, C_BG);
+  if (icon == 2) iconPlus(g, x, y - 9, iconColor);
+  drawText(g, text, x + 14, y, C_DIM, C_BG, 1.5f);
 }
 
-void drawFullView(TFT_eSPI* g, uint16_t bg) {
-  drawTopBar(g, bg);
+uint16_t healthColor(int hp) {
+  return hp > 50 ? C_KILL : (hp > 20 ? C_AMBER : C_DEATH);
+}
 
-  // Big K / D / A
-  const int cols[3] = {55, 160, 265};
-  const int vals[3] = {s.kills, s.deaths, s.assists};
-  const uint16_t colors[3] = {C_KILL, C_DEATH, C_ASSIST};
-  const char* labels[3] = {"KILLS", "DEATHS", "ASSISTS"};
-  g->setTextDatum(MC_DATUM);
+void drawHud(TFT_eSPI* g) {
+  g->fillRect(0, 0, W, H, C_BG);
+  drawTopBar(g);
+
+  bool flashing = millis() < edgeUntil;
+  const int HERO_Y = 105;  // baseline that centers 40 px digits + labels between the dividers
+  const int heroX[3] = {64, 160, 256};
+  const int heroVal[3] = {s.kills, s.deaths, s.assists};
+  const uint16_t heroCol[3] = {C_KILL, C_DEATH, C_TEXT};
+  const uint16_t heroHi[3]  = {C_KILL_HI, C_DEATH_HI, C_TEXT};
+  useFont(g, FONT_HERO);
   for (int i = 0; i < 3; i++) {
-    g->setTextColor(colors[i], bg);
-    g->drawString(String(vals[i]), cols[i], 90, 7);   // font 7 = large 7-segment digits
-    g->setTextColor(C_DIM, bg);
-    g->drawString(labels[i], cols[i], 132, 2);
+    uint16_t c = (flashing && edgeStat == i) ? heroHi[i] : heroCol[i];
+    drawCentered(g, String(heroVal[i]), heroX[i], HERO_Y, c, C_BG);
   }
+  useFont(g, FONT_LABEL);
+  drawHeroLabel(g, heroX[0], HERO_Y + 22, 0, "KILLS", C_KILL);
+  drawHeroLabel(g, heroX[1], HERO_Y + 22, 1, "DEATHS", C_DEATH);
+  drawHeroLabel(g, heroX[2], HERO_Y + 22, 2, "ASSISTS", C_DIM);
 
-  // Health bar + K/D
-  int hp = constrain(s.health, 0, 100);
-  int barW = 120;  // leaves room for "100 HP" and the font-4 K/D on the right
-  g->fillRoundRect(10, 162, barW, 14, 5, C_HPBACK);
-  uint16_t hpColor = hp > 50 ? C_KILL : (hp > 20 ? C_GOLD : C_DEATH);
-  if (hp > 0) g->fillRoundRect(10, 162, (barW * hp) / 100, 14, 5, hpColor);
-  g->setTextDatum(ML_DATUM);
-  g->setTextColor(C_DIM, bg);
-  g->drawString(String(hp) + " HP", barW + 18, 169, 2);
+  g->fillRect(16, 152, 288, 1, C_LINE);
 
-  g->setTextDatum(MR_DATUM);
-  g->setTextColor(C_TEXT, bg);
-  g->drawString("K/D " + String(kdRatio(), 2), W - 10, 169, 4);
+  // Bottom row: four centered columns. Round-based modes show cash and
+  // round; deathmatch / arms race show score and kill streak instead.
+  const int colX[4] = {52, 124, 196, 268};
+  int hp = s.isMe ? constrain(s.health, 0, 100) : 0;
+  String labels[4] = {"HEALTH", s.roundBased ? "CASH" : "SCORE", s.roundBased ? "ROUND" : "STREAK", "K/D"};
+  float kd = s.deaths == 0 ? (float)s.kills : (float)s.kills / (float)s.deaths;
+  String values[4] = {
+    String(hp),
+    s.roundBased ? "$" + withCommas(s.money) : String(s.score),
+    s.roundBased ? String(s.round) : String(s.streak),
+    String(kd, 2)
+  };
+  useFont(g, FONT_LABEL);
+  for (int i = 0; i < 4; i++) drawCentered(g, labels[i], colX[i], 178, C_DIM, C_BG, 1.5f);
+  useFont(g, FONT_VALUE);
+  for (int i = 0; i < 4; i++) drawCentered(g, values[i], colX[i], 204, C_TEXT, C_BG);
 
-  // This round + MVPs
-  g->setTextDatum(ML_DATUM);
-  g->setTextColor(C_DIM, bg);
-  String roundText = "This round: " + String(s.roundKills) + " kills";
-  if (s.roundHs > 0) roundText += " (" + String(s.roundHs) + " HS)";
-  g->drawString(roundText, 10, 208, 2);
-  if (s.mvps > 0) {
-    g->setTextDatum(MR_DATUM);
-    g->setTextColor(C_GOLD, bg);
-    g->drawString("MVP x" + String(s.mvps), W - 10, 208, 2);
+  g->fillSmoothRoundRect(colX[0] - 28, 215, 56, 4, 2, C_LINE, C_BG);
+  int fill = (56 * hp) / 100;
+  if (fill >= 4) g->fillSmoothRoundRect(colX[0] - 28, 215, fill, 4, 2, healthColor(hp), C_LINE);
+
+  // Kill / death edge flash
+  if (flashing) {
+    g->fillRect(3, 3, 314, 6, edgeColor);
+    g->fillRect(3, 231, 314, 6, edgeColor);
+    g->fillRect(3, 3, 6, 234, edgeColor);
+    g->fillRect(311, 3, 6, 234, edgeColor);
   }
 }
 
-void drawBigView(TFT_eSPI* g, uint16_t bg) {
-  drawTopBar(g, bg);
+// Big kills / deaths view (next in line for the design pass)
+void drawBigView(TFT_eSPI* g) {
+  g->fillRect(0, 0, W, H, C_BG);
+  drawTopBar(g);
+  useFont(g, nullptr);
 
   g->setTextDatum(MC_DATUM);
   g->setTextSize(2);  // doubles font 7 to ~96px tall digits
-  g->setTextColor(C_KILL, bg);
+  g->setTextColor(C_KILL, C_BG);
   g->drawString(String(s.kills), 85, 105, 7);
-  g->setTextColor(C_DEATH, bg);
+  g->setTextColor(C_DEATH, C_BG);
   g->drawString(String(s.deaths), 235, 105, 7);
   g->setTextSize(1);
 
-  g->setTextColor(C_DIM, bg);
+  g->setTextColor(C_DIM, C_BG);
   g->drawString("KILLS", 85, 172, 4);
   g->drawString("DEATHS", 235, 172, 4);
 
-  g->setTextColor(C_TEXT, bg);
-  g->drawString("K/D " + String(kdRatio(), 2), W / 2, 212, 4);
+  float kd = s.deaths == 0 ? (float)s.kills : (float)s.kills / (float)s.deaths;
+  g->setTextColor(C_TEXT, C_BG);
+  g->drawString("K/D " + String(kd, 2), W / 2, 212, 4);
 }
 
-void render() {
-  TFT_eSPI* g = spriteOk ? (TFT_eSPI*)&spr : &tft;
-
+void drawFrame(TFT_eSPI* g) {
   if (menuOpen) {
     drawMenu(g);
   } else if (isStale()) {
     drawWaiting(g);
+  } else if (takeoverActive()) {
+    if (takeover == TO_ACE) drawAce(g);
+    else                    drawStreak(g);
   } else if (s.isMe && s.flashed > 0) {
     drawFlashed(g);
+  } else if (view == VIEW_FULL) {
+    drawHud(g);
   } else {
-    uint16_t bg = (millis() < flashUntil) ? flashColor : C_BG;
-    g->fillRect(0, 0, W, H, bg);
-    if (view == VIEW_FULL) drawFullView(g, bg);
-    else                   drawBigView(g, bg);
+    drawBigView(g);
   }
+}
 
-  if (spriteOk) spr.pushSprite(0, 0);
+void render() {
+  if (bufMode == BUF_HALVES) {
+    // Draw the whole frame twice, each time into a 320x120 buffer that
+    // only keeps its half, then push that half to the screen.
+    for (int half = 0; half < 2; half++) {
+      spr.setViewport(0, -half * HALF_H, W, H);
+      drawFrame(&spr);
+      spr.resetViewport();
+      spr.pushSprite(0, half * HALF_H);
+    }
+  } else if (bufMode == BUF_FULL8) {
+    drawFrame(&spr);
+    spr.pushSprite(0, 0);
+  } else {
+    drawFrame(&tft);
+  }
 }
 
 void drawBootMessage(const String& line1, const String& line2) {
@@ -524,14 +806,14 @@ void drawBootMessage(const String& line1, const String& line2) {
   tft.drawString(line2, W / 2, 140, 2);
 }
 
-// The CYD has no PSRAM, so try a full-color buffer, then a 256-color one.
-// If neither fits, draw straight to the screen (works, just a little flicker).
+// Best: two 16-bit halves (full color). Then one 8-bit full-screen
+// buffer (256 colors). Last resort: draw straight to the screen (flickers).
 void createScreenBuffer() {
   spr.setColorDepth(16);
-  if (spr.createSprite(W, H) != nullptr) { spriteOk = true; return; }
+  if (spr.createSprite(W, HALF_H) != nullptr) { bufMode = BUF_HALVES; return; }
   spr.setColorDepth(8);
-  if (spr.createSprite(W, H) != nullptr) { spriteOk = true; return; }
-  spriteOk = false;
+  if (spr.createSprite(W, H) != nullptr) { bufMode = BUF_FULL8; return; }
+  bufMode = BUF_DIRECT;
 }
 
 // ------------------------- Touch -------------------------
@@ -547,6 +829,12 @@ void openMenu() {
 }
 
 void onTap(int x, int y) {
+  if (!menuOpen && takeoverActive()) {  // tap skips an ACE / streak screen
+    takeoverUntil = 0;
+    ledUntil = millis();
+    dirty = true;
+    return;
+  }
   if (!menuOpen) {
     toggleView();
     return;
@@ -649,7 +937,7 @@ void setup() {
   Serial.print(":");
   Serial.println(GSI_PORT);
   Serial.print("Screen buffer: ");
-  Serial.println(spriteOk ? "yes" : "no (direct drawing)");
+  Serial.println(bufMode == BUF_HALVES ? "16-bit halves" : (bufMode == BUF_FULL8 ? "8-bit" : "none (direct drawing)"));
 }
 
 void loop() {
@@ -684,11 +972,11 @@ void loop() {
 
   if (power != AWAKE) return;  // nothing to draw while the screen is off
 
-  // Redraw when something changed (flash ending, going stale) or once a second
-  bool flashing = now < flashUntil;
+  // Redraw when something changed (a flash or takeover ending, going stale) or once a second
+  bool effect = now < edgeUntil || takeoverActive();
   bool stale = isStale();
-  if (flashing != wasFlashing || stale != wasStale) dirty = true;
-  wasFlashing = flashing;
+  if (effect != wasEffect || stale != wasStale) dirty = true;
+  wasEffect = effect;
   wasStale = stale;
 
   if ((dirty && now - lastFrame >= FRAME_MS) || now - lastFrame >= REFRESH_MS) {
