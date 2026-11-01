@@ -2,7 +2,22 @@
 // The Windows companion app reports what's playing and picks up control taps:
 //   POST /media      {"token","title","artist","album","playing","position","duration"}  (ms)
 //   GET  /media/cmd?token=...  ->  {"cmd":"playpause" | "next" | "previous" | ""}
-// Album art isn't sent yet; a placeholder square stands in for it.
+//   POST /media/art?token=...&row=N  body: base64 of 20 rows of the 120x120 art,
+//        RGB565 little-endian. Six posts (row 0, 20, ... 100) make one picture; one
+//        38 KB post needs a memory block the web server can't get and crashes it.
+// The companion finds the device by broadcasting "DESKSTATS_DISCOVER" on UDP 3001.
+
+#include <mbedtls/base64.h>
+
+const uint16_t DISCOVERY_PORT = 3001;
+const int      ART = 120;               // album art is ART x ART pixels
+const int      ART_CHUNK_ROWS = 20;     // rows per upload
+const int      ART_CHUNKS = ART / ART_CHUNK_ROWS;
+WiFiUDP  discoveryUdp;
+uint16_t* artBuf = nullptr;
+bool     artValid = false;
+uint8_t  artChunks = 0;                 // bit per chunk received for the current song
+String   trackKey = "";                 // title + artist; art is dropped when it changes
 
 const uint16_t C_ARTIST  = RGB(185, 189, 195);
 const uint16_t C_ARTBOX  = RGB(28, 32, 38);
@@ -28,6 +43,8 @@ void handleMediaPost() {
   media.title   = doc["title"]  | "";
   media.artist  = doc["artist"] | "";
   media.album   = doc["album"]  | "";
+  String key = media.title + "|" + media.artist;
+  if (key != trackKey) { trackKey = key; artValid = false; artChunks = 0; }  // new song: old art goes
   bool playing  = doc["playing"] | false;
   media.durMs   = doc["duration"] | 0;
   // A report sent before the PC acted on a tap would flip the button back; skip it
@@ -38,6 +55,43 @@ void handleMediaPost() {
   }
   media.lastUpdate = millis();
   if (app == APP_MEDIA) dirty = true;
+}
+
+void handleMediaArt() {
+  if (server.arg("token") != AUTH_TOKEN) { server.send(403, "text/plain", "bad token"); return; }
+  int row = server.arg("row").toInt();
+  if (row < 0 || row % ART_CHUNK_ROWS || row >= ART) { server.send(400, "text/plain", "bad row"); return; }
+  if (!artBuf) artBuf = (uint16_t*)malloc(ART * ART * 2);
+  const size_t chunkBytes = ART * ART_CHUNK_ROWS * 2;
+  const String& b64 = server.arg("plain");
+  size_t len = 0;
+  bool ok = artBuf && mbedtls_base64_decode((uint8_t*)(artBuf + row * ART), chunkBytes, &len,
+                                            (const uint8_t*)b64.c_str(), b64.length()) == 0
+            && len == chunkBytes;
+  server.send(ok ? 200 : 400, "text/plain", ok ? "ok" : "bad art");
+  if (!ok) return;
+  artChunks |= 1 << (row / ART_CHUNK_ROWS);
+  if (artChunks == (1 << ART_CHUNKS) - 1 && !artValid) {  // all six pieces are in
+    artValid = true;
+    if (app == APP_MEDIA) dirty = true;
+  }
+}
+
+// Answers the companion's broadcast so nobody has to type an IP address
+void beginDiscovery() {
+  discoveryUdp.begin(DISCOVERY_PORT);
+}
+
+void handleDiscovery() {
+  if (!discoveryUdp.parsePacket()) return;
+  char buf[32];
+  int n = discoveryUdp.read(buf, sizeof(buf) - 1);
+  buf[max(n, 0)] = 0;
+  if (strcmp(buf, "DESKSTATS_DISCOVER") != 0) return;
+  String reply = String("{\"name\":\"CS2 Desk Stats\",\"port\":") + GSI_PORT + ",\"token\":\"" + AUTH_TOKEN + "\"}";
+  discoveryUdp.beginPacket(discoveryUdp.remoteIP(), discoveryUdp.remotePort());
+  discoveryUdp.print(reply);
+  discoveryUdp.endPacket();
 }
 
 void handleMediaCmd() {
@@ -107,9 +161,14 @@ void drawMedia(TFT_eSPI* g) {
   g->fillRect(0, 0, W, H, C_BG);
   if (!mediaConnected() || media.title.length() == 0) { drawMediaIdle(g); return; }
 
-  // Album art stand-in
-  g->fillSmoothRoundRect(16, 16, 120, 120, 6, C_ARTBOX, C_BG);
-  iconRing(g, 76, 76, 14, C_OUTLINE);
+  // Album art, or a stand-in until it arrives
+  if (artValid) {
+    for (int y = 0; y < ART; y++)
+      for (int x = 0; x < ART; x++) g->drawPixel(16 + x, 16 + y, artBuf[y * ART + x]);
+  } else {
+    g->fillSmoothRoundRect(16, 16, 120, 120, 6, C_ARTBOX, C_BG);
+    iconRing(g, 76, 76, 14, C_OUTLINE);
+  }
 
   // Title (up to two lines), artist, album
   const int TX = 150, TW = 154;

@@ -1070,7 +1070,9 @@ void setup() {
   server.on("/status", HTTP_GET, handleStatus);
   server.on("/media", HTTP_POST, handleMediaPost);
   server.on("/media/cmd", HTTP_GET, handleMediaCmd);
+  server.on("/media/art", HTTP_POST, handleMediaArt);
   server.begin();
+  beginDiscovery();
 
   lastActivity = millis();  // auto-sleep countdown starts at boot
 
@@ -1084,6 +1086,7 @@ void setup() {
 
 void loop() {
   server.handleClient();
+  handleDiscovery();
   uint32_t now = millis();
 
   // Something worth keeping the screen on for: a live match in CS2, or music in Media

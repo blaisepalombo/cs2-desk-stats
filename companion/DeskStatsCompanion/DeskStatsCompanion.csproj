@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!-- The Windows 10 TFM gives access to Windows' media session API (Windows.Media.Control) -->
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>DeskStatsCompanion</AssemblyName>
+    <RootNamespace>DeskStatsCompanion</RootNamespace>
+    <Product>Desk Stats Companion</Product>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+
+</Project>

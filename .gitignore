@@ -10,3 +10,7 @@ Thumbs.db
 
 # Design previews sent for review
 previews/
+
+# Companion build output
+companion/**/bin/
+companion/**/obj/
