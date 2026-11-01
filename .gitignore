@@ -1,0 +1,9 @@
+# Build output
+build/
+*.bin
+*.elf
+
+# Editor / OS clutter
+.vscode/
+.DS_Store
+Thumbs.db
