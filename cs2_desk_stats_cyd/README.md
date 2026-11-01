@@ -14,19 +14,21 @@ A standalone desk display that shows your live Counter-Strike 2 kills, deaths, a
 5. If the screen stays black or the board crashes on boot, try an older 2.0.x version of the esp32 board package — TFT_eSPI can be picky with newer versions.
 
 ## 2. Flash and connect
-1. Change `AUTH_TOKEN` in `cs2_desk_stats_cyd.ino` to any secret word.
-2. Upload the sketch. (If upload stalls at "Connecting...", hold the **BOOT** button on the back until it starts.)
-3. On first boot the device creates a Wi-Fi network called **CS2-Stats-Setup**. Join it from your phone and choose your home Wi-Fi.
-4. The screen then shows its address, e.g. `http://192.168.1.50:3000`.
+1. Upload the sketch. (If upload stalls at "Connecting...", hold the **BOOT** button on the back until it starts.)
+2. On first boot the device creates a Wi-Fi network called **CS2-Stats-Setup**. Join it from your phone and choose your home Wi-Fi.
+3. The screen then shows its address, e.g. `http://192.168.1.50:3000`.
 
 Tip: give the device a fixed IP in your router settings (DHCP reservation) so the address never changes.
 
 ## 3. Tell CS2 where to send data
-1. Open `gamestate_integration_deskstats.cfg`.
-2. Set `"uri"` to the address shown on the screen, and `"token"` to the same word as `AUTH_TOKEN`.
-3. Copy the file into:
-   `Steam\steamapps\common\Counter-Strike Global Offensive\game\csgo\cfg\`
-4. Restart CS2 and join a match.
+**Easiest:** run the PC companion app (`companion/`). It finds the display, writes CS2's config for you and fixes it if the display's address ever changes.
+
+**Without the companion:**
+1. Open the address shown on the display (e.g. `http://192.168.1.50:3000`) in a browser on your PC.
+2. Click **Download config**. It already contains the display's address and its own private key (made on first boot).
+3. Put the file in `Steam\steamapps\common\Counter-Strike Global Offensive\game\csgo\cfg\` and restart CS2.
+
+If the address on the waiting screen turns amber, the router gave the display a new address: download the config again.
 
 ## Using it
 - **Tap the screen** to switch between the full stats view and a big kills/deaths view.

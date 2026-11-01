@@ -22,12 +22,13 @@ TEXT = "".join(chr(c) for c in range(0x20, 0x7F)) + "".join(chr(c) for c in rang
 # name, ttf, pixel size, characters
 FONTS = [
     ("FONT_HERO",      BOLD, 58,  DIGITS + "."),
-    ("FONT_VALUE",     BOLD, 27,  DIGITS + "$,.-:"),
-    ("FONT_LABEL",     SEMI, 10,  UPPER + DIGITS + " /.-:·"),
+    ("FONT_VALUE",     BOLD, 27,  DIGITS + "$,.-:/%K"),
+    ("FONT_LABEL",     SEMI, 10,  UPPER + DIGITS + " /.-:%·"),
     ("FONT_SMALL",     SEMI, 11,  UPPER + DIGITS + " /.-:"),
     ("FONT_SMALL_B",   BOLD, 11,  UPPER + DIGITS + " "),
     ("FONT_BOLD13",    BOLD, 13,  UPPER + DIGITS + " :-/"),
     ("FONT_TAKE",      BOLD, 120, DIGITS),
+    ("FONT_RESULT",    BOLD, 48,  "WINLOSTE: " + DIGITS),
     ("FONT_ACE",       BOLD, 104, "ACE"),
     ("FONT_TAKELABEL", BOLD, 22,  UPPER + " "),
     ("FONT_CAPTION",   SEMI, 13,  UPPER + DIGITS + " ·"),

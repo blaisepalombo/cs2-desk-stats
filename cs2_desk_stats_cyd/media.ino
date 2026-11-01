@@ -37,7 +37,7 @@ void handleMediaPost() {
   if (!server.hasArg("plain")) { server.send(400, "text/plain", "no body"); return; }
   JsonDocument doc;
   if (deserializeJson(doc, server.arg("plain"))) { server.send(400, "text/plain", "bad json"); return; }
-  if (strcmp(doc["token"] | "", AUTH_TOKEN) != 0) { server.send(403, "text/plain", "bad token"); return; }
+  if (!authToken.equals(doc["token"] | "")) { server.send(403, "text/plain", "bad token"); return; }
   server.send(200, "text/plain", "ok");
 
   media.title   = doc["title"]  | "";
@@ -58,7 +58,7 @@ void handleMediaPost() {
 }
 
 void handleMediaArt() {
-  if (server.arg("token") != AUTH_TOKEN) { server.send(403, "text/plain", "bad token"); return; }
+  if (server.arg("token") != authToken) { server.send(403, "text/plain", "bad token"); return; }
   int row = server.arg("row").toInt();
   if (row < 0 || row % ART_CHUNK_ROWS || row >= ART) { server.send(400, "text/plain", "bad row"); return; }
   if (!artBuf) artBuf = (uint16_t*)malloc(ART * ART * 2);
@@ -89,14 +89,14 @@ void handleDiscovery() {
   int n = discoveryUdp.read(buf, sizeof(buf) - 1);
   buf[max(n, 0)] = 0;
   if (strcmp(buf, "DESKSTATS_DISCOVER") != 0) return;
-  String reply = String("{\"name\":\"CS2 Desk Stats\",\"port\":") + GSI_PORT + ",\"token\":\"" + AUTH_TOKEN + "\"}";
+  String reply = String("{\"name\":\"CS2 Desk Stats\",\"port\":") + GSI_PORT + ",\"token\":\"" + authToken + "\"}";
   discoveryUdp.beginPacket(discoveryUdp.remoteIP(), discoveryUdp.remotePort());
   discoveryUdp.print(reply);
   discoveryUdp.endPacket();
 }
 
 void handleMediaCmd() {
-  if (server.arg("token") != AUTH_TOKEN) { server.send(403, "text/plain", "bad token"); return; }
+  if (server.arg("token") != authToken) { server.send(403, "text/plain", "bad token"); return; }
   media.lastUpdate = millis();  // polling counts as being connected
   server.send(200, "application/json", "{\"cmd\":\"" + media.pendingCmd + "\"}");
   media.pendingCmd = "";

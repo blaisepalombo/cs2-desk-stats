@@ -42,6 +42,8 @@ public sealed class TrayContext : ApplicationContext
         };
 
         bridge.StatusChanged += () => ui.Post(_ => UpdateStatus(), null);
+        bridge.RestartCs2Needed += () => ui.Post(_ => tray.ShowBalloonTip(8000, "Restart CS2",
+            "The desk display's address changed. Restart CS2 so it sends stats to the new one.", ToolTipIcon.Info), null);
         _ = Task.Run(async () =>
         {
             try { await bridge.RunAsync(cts.Token); }

@@ -26,7 +26,8 @@ A standalone desk gadget that shows live Counter-Strike 2 stats (kills, deaths, 
 - Never use TFT_eSPI `drawWideLine`/`drawWedgeLine` while rendering in halves: it ignores the viewport and crashes the board. Use `line2()`/`thickLine()`.
 - Screen buffer: two 320x120 16-bit halves (full color; each frame is drawn twice through `setViewport`), falls back to one 8-bit buffer, then direct drawing (no PSRAM).
 - **Bomb timer intentionally left out:** CS2 delays the bomb-plant signal for players.
-- `AUTH_TOKEN` in the sketch must match `"token"` in `gamestate_integration_deskstats.cfg`; the `.cfg` `"uri"` must be set to the IP the device shows on screen.
+- Auth token is random per device (made on first boot, saved in Preferences as `token`; `authToken` in code). `GET /` on the device = setup page, `GET /config` = pre-filled .cfg download. The companion writes/updates the .cfg in CS2's folder automatically (finds Steam via registry + libraryfolders.vdf). The waiting screen turns the address amber when the IP differs from the last one CS2 reached (`goodip` pref). `gamestate_integration_deskstats.cfg` in the repo is only an example.
+- Match recap (`recap.ino`): shows on `map.phase == gameover` until the next match or a tap. Round-based: WIN/LOSS/TIE + score, K/D/A, K/D, HS%, MVPs, best round, aces. DM/arms race: points, K/D/A, K/D, HS%, best streak, headshots, time. HS counted by banking `round_killhs` when it drops.
 
 ## Immediate next steps
 1. ~~Install the CH340 driver~~ done (COM5).

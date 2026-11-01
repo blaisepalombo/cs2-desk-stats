@@ -39,6 +39,7 @@ public sealed class MediaBridge
     public Device? Device { get; private set; }
     public string NowPlaying { get; private set; } = "Nothing playing";
     public event Action? StatusChanged;
+    public event Action? RestartCs2Needed;   // config changed while CS2 was running
 
     public async Task RunAsync(CancellationToken ct)
     {
@@ -59,12 +60,21 @@ public sealed class MediaBridge
                 lastArtHash = 0;
                 StatusChanged?.Invoke();
                 if (Device == null) { await Task.Delay(TimeSpan.FromSeconds(10), ct); continue; }
+                UpdateCs2Config(Device);
             }
 
             await Task.WhenAll(ReportLoopAsync(ct), CommandLoopAsync(ct));
             Device = null;  // lost the device; look for it again
             StatusChanged?.Invoke();
         }
+    }
+
+    // Keeps CS2's config pointing at this display (address and key)
+    void UpdateCs2Config(Device device)
+    {
+        var result = Cs2Config.Ensure(device);
+        Log.Write($"CS2 config: {result}");
+        if (result == Cs2Config.Result.Written && Cs2Config.Cs2Running()) RestartCs2Needed?.Invoke();
     }
 
     // Wakes the report loop right away instead of waiting for the next heartbeat

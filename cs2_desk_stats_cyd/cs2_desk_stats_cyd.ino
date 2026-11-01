@@ -48,7 +48,7 @@
 #include "fonts.h"
 
 // ------------------------- Settings -------------------------
-const char*    AUTH_TOKEN      = "change-me-123"; // must match the .cfg file
+String         authToken;                         // per-device key made on first boot (setup.ino); must match the .cfg
 const uint16_t GSI_PORT        = 3000;            // must match the .cfg file
 const bool     INVERT_DISPLAY  = false;           // set true if colors look inverted (some USB-C CYDs)
 const uint32_t STALE_MS        = 30000;           // no data for this long -> "waiting" screen
@@ -134,6 +134,8 @@ struct Stats {
   int health = 0, money = 0, roundKills = 0, flashed = 0;
   int ctScore = 0, tScore = 0, round = 0;
   int roundsDone = 0;      // finished rounds (CS2 counts a round as done before the MVP arrives)
+  int roundHs = 0;         // headshot kills this round
+  String team = "";        // "CT" or "T"
   int streak = 0;          // kills since your last death
   String map = "";
   String mode = "";
@@ -152,6 +154,15 @@ struct Media {
   String pendingCmd = "";      // "playpause", "next" or "previous", picked up by the companion
 };
 
+// Match recap: totals CS2 doesn't give directly, kept up during the match (recap.ino)
+struct Recap {
+  int hsDone = 0;          // headshots from finished rounds
+  int prevRoundHs = 0;     // round_killhs in the last packet
+  int bestRound = 0, aces = 0, bestStreak = 0;
+  uint32_t startMs = 0, durationMs = 0;
+  bool active = false;     // showing the recap screen
+};
+
 // A tappable outlined button
 struct Btn { int x, y, w, h, action; };
 
@@ -161,6 +172,8 @@ struct Rot { float c, s, ox, oy; };
 
 Stats s;
 Media media;
+Recap recap;
+String goodIp = "";           // address CS2 last reached us on (setup.ino)
 Preferences prefs;
 App      app = APP_CS2;
 Screen   screen = SCR_APP;
@@ -274,9 +287,11 @@ void detectEvents() {
   if (prevKills >= 0 && s.kills > prevKills) {
     int before = s.streak;
     s.streak += s.kills - prevKills;
+    recap.bestStreak = max(recap.bestStreak, s.streak);
     bool ace = s.roundBased && s.roundKills >= 5 && prevRoundKills < 5;
     bool streakHit = !s.roundBased && s.streak / STREAK_STEP > before / STREAK_STEP;
     if (ace) {
+      recap.aces++;
       startTakeover(TO_ACE, ACE_MS, s.round);
     } else if (streakHit) {
       startTakeover(TO_STREAK, STREAK_MS, (s.streak / STREAK_STEP) * STREAK_STEP);
@@ -326,9 +341,10 @@ void handleGsi() {
 
   // Ignore anything that doesn't carry our token.
   const char* token = doc["auth"]["token"] | "";
-  if (strcmp(token, AUTH_TOKEN) != 0) return;
+  if (!authToken.equals(token)) return;
 
   lastPacket = millis();
+  rememberGoodIp();
   dirty = true;
 
   // Map / score
@@ -346,7 +362,10 @@ void handleGsi() {
 
   // Detect the start of a new match: joining a map, or a fresh warmup
   String phase = mapInfo["phase"] | "";
-  if (!s.inMatch || (phase == "warmup" && lastPhase != "warmup")) matchStarted = true;
+  if (!s.inMatch || (phase == "warmup" && lastPhase != "warmup")) {
+    matchStarted = true;
+    resetMatchTracking();
+  }
   lastPhase = phase;
 
   s.inMatch = true;
@@ -366,6 +385,7 @@ void handleGsi() {
   JsonVariantConst p  = doc["player"];
   const char* pSteam  = p["steamid"] | "";
   s.isMe = (strlen(mySteam) > 0 && strcmp(mySteam, pSteam) == 0);
+  if (phase == "gameover") startRecap();
   if (!s.isMe) return;
 
   JsonVariantConst ms = p["match_stats"];
@@ -379,8 +399,11 @@ void handleGsi() {
   s.money      = toInt(st["money"]);
   s.roundKills = toInt(st["round_kills"]);
   s.flashed    = toInt(st["flashed"]);
+  s.roundHs    = toInt(st["round_killhs"]);
+  s.team       = p["team"] | "";
 
   detectEvents();
+  trackRecap();
 }
 
 // Handy for debugging from a browser: http://<device-ip>:3000/status
@@ -402,6 +425,9 @@ void handleStatus() {
   out["roundKills"] = s.roundKills;
   out["streak"]     = s.streak;
   out["mvps"]       = s.mvps;
+  out["headshots"]  = recapHeadshots();
+  out["recap"]      = recap.active;
+  out["addressChanged"] = addressChanged();
   out["app"]        = app == APP_CS2 ? "cs2" : "media";
   out["autoSwitch"] = autoSwitch;
   out["sleepMinutes"] = sleepMinutes;
@@ -549,9 +575,12 @@ void drawWaiting(TFT_eSPI* g) {
 
   g->fillRect(16, 176, 288, 1, C_LINE);
   useFont(g, FONT_LABEL);
-  drawCentered(g, "DEVICE ADDRESS", W / 2, 196, C_DIM, C_BG, 1.5f);
+  // Amber when the address changed and CS2 hasn't reached the new one yet
+  bool moved = addressChanged();
+  drawCentered(g, moved ? "NEW ADDRESS \u00b7 OPEN IT IN A BROWSER FOR A NEW CONFIG" : "DEVICE ADDRESS",
+               W / 2, 196, moved ? C_AMBER : C_DIM, C_BG, 1.5f);
   useFont(g, FONT_VALUE);
-  drawCentered(g, WiFi.localIP().toString() + ":" + String(GSI_PORT), W / 2, 224, C_TEXT, C_BG);
+  drawCentered(g, WiFi.localIP().toString() + ":" + String(GSI_PORT), W / 2, 224, moved ? C_AMBER : C_TEXT, C_BG);
 }
 
 // Thick straight line as two triangles (safe on 8-bit sprites)
@@ -886,6 +915,8 @@ void drawFrame(TFT_eSPI* g) {
     drawSettings(g);
   } else if (app == APP_MEDIA) {
     drawMedia(g);
+  } else if (recap.active && !takeoverActive()) {
+    drawRecap(g);
   } else if (isStale()) {
     drawWaiting(g);
   } else if (takeoverActive()) {
@@ -970,6 +1001,11 @@ void onTap(int x, int y) {
   if (takeoverActive()) {      // tap skips an ACE / MVP / streak screen
     takeoverUntil = 0;
     ledUntil = millis();
+    dirty = true;
+    return;
+  }
+  if (recap.active) {          // tap closes the recap
+    recap.active = false;
     dirty = true;
     return;
   }
@@ -1067,6 +1103,8 @@ void setup() {
   createScreenBuffer();
 
   server.on("/", HTTP_POST, handleGsi);
+  server.on("/", HTTP_GET, handleSetupPage);
+  server.on("/config", HTTP_GET, handleConfigDownload);
   server.on("/status", HTTP_GET, handleStatus);
   server.on("/media", HTTP_POST, handleMediaPost);
   server.on("/media/cmd", HTTP_GET, handleMediaCmd);

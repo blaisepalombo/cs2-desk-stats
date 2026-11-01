@@ -20,7 +20,16 @@ void loadPrefs() {
   app          = (App)prefs.getUChar("app", APP_CS2);
   autoSwitch   = prefs.getBool("auto", false);
   sleepMinutes = prefs.getUChar("sleep", 5);
+  authToken    = prefs.getString("token", "");
+  goodIp       = prefs.getString("goodip", "");
   prefs.end();
+
+  if (authToken.length() < 16) {  // first boot: make this device's own key
+    authToken = makeToken();
+    prefs.begin("deskstats", false);
+    prefs.putString("token", authToken);
+    prefs.end();
+  }
 }
 
 void savePrefs() {
