@@ -34,7 +34,6 @@ Write each number next to its line and send them back; each one maps to a settin
 16. **Anything that needs to stay reachable?** Reset / BOOT buttons, SD card slot. Note which edge they're on: ______
 
 ## Power (the case's USB-C port)
-17. **Power connector:** which edge is the small white 4-pin connector labeled **P1** on, and how far is it from the board's bottom edge? ______
-    Also write down the labels printed next to its pins (e.g. VIN, TX, RX, GND): ______
+17. ~~Power connector~~ found: **P1** (VIN, TX, RX, GND) is on the right edge below the USB-C port. Nothing to measure.
 18. **USB-C breakout board** (once you have one): width ______ (`usbc_pcb_w`), length ______ (`usbc_pcb_l`),
     thickness ______ (`usbc_pcb_t`), and how tall the USB-C socket stands above the board ______ (`usbc_sock_h`)
