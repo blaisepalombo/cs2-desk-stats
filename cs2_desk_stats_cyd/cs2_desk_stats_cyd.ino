@@ -48,6 +48,7 @@
 #include "fonts.h"
 
 // ------------------------- Settings -------------------------
+const char*    FW_VERSION      = "1.5";           // shown on /status
 String         authToken;                         // per-device key made on first boot (setup.ino); must match the .cfg
 const uint16_t GSI_PORT        = 3000;            // must match the .cfg file
 const bool     INVERT_DISPLAY  = false;           // set true if colors look inverted (some USB-C CYDs)
@@ -410,6 +411,7 @@ void handleGsi() {
 // Handy for debugging from a browser: http://<device-ip>:3000/status
 void handleStatus() {
   JsonDocument out;
+  out["version"]    = FW_VERSION;
   out["inMatch"]    = s.inMatch;
   out["isMe"]       = s.isMe;
   out["map"]        = s.map;
@@ -1097,6 +1099,7 @@ void setup() {
   server.on("/", HTTP_POST, handleGsi);
   server.on("/", HTTP_GET, handleSetupPage);
   server.on("/config", HTTP_GET, handleConfigDownload);
+  server.on("/update", HTTP_POST, handleUpdateDone, handleUpdateUpload);
   server.on("/status", HTTP_GET, handleStatus);
   server.on("/media", HTTP_POST, handleMediaPost);
   server.on("/media/cmd", HTTP_GET, handleMediaCmd);

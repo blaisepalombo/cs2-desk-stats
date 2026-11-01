@@ -161,3 +161,41 @@ void drawBoot(BootScreen which) {
   }
   useFont(g, nullptr);  // fonts load per screen object; the frame buffer loads its own later
 }
+
+// ---- Firmware updates over Wi-Fi ----
+// Once the board is inside the case its USB port is out of reach (the case's
+// USB-C port only carries power), so new firmware comes in over the network:
+//   curl -F "firmware=@cs2_desk_stats_cyd.ino.bin" "http://<ip>:3000/update?token=<key>"
+// The board writes it to its spare app slot and restarts into it; if anything
+// goes wrong, the old firmware keeps running.
+#include <Update.h>
+
+bool otaAllowed = false;
+
+void handleUpdateUpload() {
+  HTTPUpload& up = server.upload();
+  if (up.status == UPLOAD_FILE_START) {
+    otaAllowed = server.arg("token") == authToken;
+    if (otaAllowed) {
+      Serial.printf("Update: receiving %s\n", up.filename.c_str());
+      if (!Update.begin(UPDATE_SIZE_UNKNOWN)) Update.printError(Serial);
+    }
+  } else if (up.status == UPLOAD_FILE_WRITE) {
+    if (otaAllowed && Update.write(up.buf, up.currentSize) != up.currentSize) Update.printError(Serial);
+  } else if (up.status == UPLOAD_FILE_END) {
+    if (otaAllowed && !Update.end(true)) Update.printError(Serial);
+  } else if (up.status == UPLOAD_FILE_ABORTED) {
+    if (otaAllowed) Update.abort();
+  }
+}
+
+void handleUpdateDone() {
+  if (!otaAllowed) { server.send(403, "text/plain", "bad token"); return; }
+  bool ok = !Update.hasError() && Update.isFinished();
+  server.send(ok ? 200 : 500, "text/plain", ok ? "ok, restarting" : "update failed");
+  if (ok) {
+    Serial.println("Update: done, restarting");
+    delay(500);
+    ESP.restart();
+  }
+}

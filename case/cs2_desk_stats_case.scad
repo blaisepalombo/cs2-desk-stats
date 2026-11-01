@@ -6,8 +6,9 @@
 //                on the sides, top and bottom and can't be seen from the front.
 //                The board screws onto it from behind; an inner lip with snap
 //                bumps clicks into the back shell.
-//   BACK SHELL   flat bottom, curved back, weights in the floor, cable out low
-//                on the back.
+//   BACK SHELL   flat bottom, curved back, weights in the floor, and a USB-C
+//                power port low on the back (a small USB-C breakout board in a
+//                cradle, wired to the display board's power connector).
 // The front leans back `tilt` degrees. Everything gets wrapped in gray
 // speaker-grille fabric; the seam groove takes the fabric edges.
 //
@@ -53,12 +54,21 @@ snap_r     = 0.7;    // snap bump radius
 pilot_d    = 2.4;    // screw pilot holes in the front panel (M2.5 self-tapping)
 
 /* [Weight and feet] */
-washer_d   = 30.5;   // steel fender washer
-washer_t   = 3.2;    // pocket depth (one or two washers)
+washer_d   = 25.4;   // 1" steel fender washers, in two pockets side by side
+washer_t   = 3.2;    // pocket depth (one or two washers each)
 foot_d     = 10.5;   // stick-on rubber feet
 foot_t     = 1.0;    // foot recess depth
-cable_w    = 12;     // cable exit, low on the back
-cable_h    = 8;
+
+/* [Power: USB-C port on the back] */
+// A small power-only USB-C breakout board (with 5.1k CC resistors so USB-C
+// chargers give it 5 V) sits in a cradle on the floor; its socket fills a hole
+// in the back wall. A short wire runs to the display board's power connector.
+usbc_pcb_w = 12.0;   // MEASURE breakout board width
+usbc_pcb_l = 10.0;   // MEASURE breakout board length (socket end to back end)
+usbc_pcb_t = 1.6;    // MEASURE breakout board thickness
+usbc_sock_h = 3.3;   // USB-C socket height above the breakout board
+plug_w     = 12.5;   // hole for the cable plug's plastic grip
+plug_h     = 6.8;
 
 $fn = 64;
 
@@ -112,10 +122,12 @@ module front_panel() {
         intersection() { solid(); front_slab(skirt); }
         intersection() { solid(wall); front_frame() translate([-200, -50, -skirt - 1]) cube([400, 300, skirt + 1 - face_t]); }
       }
-      // inner lip that slides into the back shell
+      // inner lip that slides into the back shell (none along the bottom,
+      // where the back shell's thicker floor is)
       intersection() {
         difference() { solid(wall + fit); solid(2 * wall + fit); }
         front_frame() translate([-200, -50, -skirt - lip_h]) cube([400, 300, lip_h]);
+        translate([-200, -50, floor_t + fit]) cube([400, 300, 300]);
       }
       // snap bumps on the lip's left and right sides
       for (sx = [-1, 1], sy = [0.3, 0.7])
@@ -155,13 +167,36 @@ module back_shell() {
         rotate([90, 0, 0]) cylinder(r = snap_r + 0.15, h = 13, center = true);
     seam_groove();
     // weight pocket in the floor
-    translate([0, depth * 0.55, floor_t - washer_t]) cylinder(d = washer_d + 0.6, h = washer_t + 1);
+    for (x = [-1, 1])
+      translate([x * (washer_d / 2 + 8), 23, floor_t - washer_t]) cylinder(d = washer_d + 0.6, h = washer_t + 1);
     // rubber foot recesses underneath
-    for (x = [-1, 1], y = [8, depth - 9])
+    for (x = [-1, 1], y = [15, depth - 9])
       translate([x * (width / 2 - 9), y, -0.01]) cylinder(d = foot_d, h = foot_t);
-    // cable exit, low on the back
-    translate([-cable_w / 2, depth - 12, floor_t]) cube([cable_w, 20, cable_h]);
+    // USB-C port: hole for the plug, centered on the socket
+    translate([0, depth - wall - 1, sock_z]) rotate([-90, 0, 0])
+      linear_extrude(wall + 3) offset(r = plug_h / 2 - 0.01) offset(delta = -(plug_h / 2 - 0.01))
+        square([plug_w, plug_h], center = true);
   }
+  usbc_cradle();
+}
+
+// Height of the USB-C socket's center above the ground
+sock_z = floor_t + 0.8 + usbc_pcb_t + usbc_sock_h / 2;   // board rests 0.8 mm up, in the rail slots
+
+// Two rails on the floor with slots that hold the breakout board's edges; the
+// socket end sits in the back wall hole, flush with the outside.
+module usbc_cradle() {
+  rail_l = usbc_pcb_l - 1;
+  rail_t = 1.6;
+  rail_h = usbc_pcb_t + 2.2;
+  front = depth - wall - rail_l;              // rails start here and run to the back wall
+  for (sx = [-1, 1])
+    translate([sx * (usbc_pcb_w / 2 + rail_t / 2 - 0.6) - rail_t / 2, front, floor_t - 0.01])
+      difference() {
+        cube([rail_t, rail_l + 0.5, rail_h]);
+        // slot the board edge slides into
+        translate([sx > 0 ? -0.01 : rail_t - 0.6 - 0.01, -1, 0.8]) cube([0.62, rail_l + 3, usbc_pcb_t + 0.25]);
+      }
 }
 
 // Small groove around the outside where the two parts meet; the fabric edges tuck in
