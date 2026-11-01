@@ -8,7 +8,8 @@ namespace DeskStatsCompanion;
 
 // Reads Windows' media session (the same info as the volume pop-up) and keeps the
 // device in sync:
-//   every second   POST /media      title, artist, album, playing, position, duration
+//   on any change  POST /media      title, artist, album, playing, position, duration
+//   (and every second as a heartbeat)
 //   new song       POST /media/art  120x120 album art, RGB565, base64
 //   every 250 ms   GET  /media/cmd  play/pause, next or previous tapped on the device
 public sealed class MediaBridge
@@ -16,10 +17,23 @@ public sealed class MediaBridge
     const int ArtSize = 120;
     static readonly TimeSpan ReportEvery = TimeSpan.FromSeconds(1);
     static readonly TimeSpan PollCmdEvery = TimeSpan.FromMilliseconds(250);
+    static readonly TimeSpan SettleTime = TimeSpan.FromMilliseconds(60);  // let a burst of events land
+    // Browsers show their own icon as the "art" for a moment before the real cover;
+    // keep re-checking the cover this long after a song starts
+    static readonly TimeSpan ArtSettleWindow = TimeSpan.FromSeconds(10);
+    // Players report a blank song for a moment while switching tracks; bridge that gap
+    static readonly TimeSpan HoldBlank = TimeSpan.FromSeconds(3);
 
     readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(3) };
+    readonly SemaphoreSlim changed = new(0, 1);  // released by Windows media events
     GlobalSystemMediaTransportControlsSessionManager? manager;
-    string lastArtKey = "";
+    GlobalSystemMediaTransportControlsSession? watched;
+    string artTrack = "";              // song the art belongs to (title|artist)
+    DateTime artTrackSince;
+    ulong lastArtHash;                 // fingerprint of the art the device has; 0 = none yet
+    int propsChanged;                  // 1 when Windows said the song info changed
+    (string Title, string Artist, string Album) lastSong = ("", "", "");
+    DateTime lastSongAt;
     int failures;
 
     public Device? Device { get; private set; }
@@ -30,6 +44,9 @@ public sealed class MediaBridge
     {
         Log.Write("Starting");
         manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+        manager.CurrentSessionChanged += (_, _) => { WatchCurrentSession(); Signal(); };
+        manager.SessionsChanged += (_, _) => { WatchCurrentSession(); Signal(); };
+        WatchCurrentSession();
         Log.Write("Windows media session ready");
         while (!ct.IsCancellationRequested)
         {
@@ -38,7 +55,8 @@ public sealed class MediaBridge
                 Device = await DeviceFinder.FindAsync(ct);
                 Log.Write(Device == null ? "Display not found, retrying in 10 s" : $"Connected to {Device.Ip}:{Device.Port}");
                 failures = 0;
-                lastArtKey = "";
+                artTrack = "";
+                lastArtHash = 0;
                 StatusChanged?.Invoke();
                 if (Device == null) { await Task.Delay(TimeSpan.FromSeconds(10), ct); continue; }
             }
@@ -46,6 +64,41 @@ public sealed class MediaBridge
             await Task.WhenAll(ReportLoopAsync(ct), CommandLoopAsync(ct));
             Device = null;  // lost the device; look for it again
             StatusChanged?.Invoke();
+        }
+    }
+
+    // Wakes the report loop right away instead of waiting for the next heartbeat
+    void Signal()
+    {
+        try { changed.Release(); }
+        catch (SemaphoreFullException) { }  // a report is already pending
+    }
+
+    void OnSessionEvent(object? sender, object e) => Signal();
+
+    void OnPropertiesEvent(object? sender, object e)
+    {
+        Interlocked.Exchange(ref propsChanged, 1);
+        Signal();
+    }
+
+    // Follows whichever app Windows considers "current" (it changes when another app starts playing)
+    void WatchCurrentSession()
+    {
+        var session = manager?.GetCurrentSession();
+        if (session == watched) return;
+        if (watched != null)
+        {
+            watched.MediaPropertiesChanged -= OnPropertiesEvent;
+            watched.PlaybackInfoChanged -= OnSessionEvent;
+            watched.TimelinePropertiesChanged -= OnSessionEvent;
+        }
+        watched = session;
+        if (watched != null)
+        {
+            watched.MediaPropertiesChanged += OnPropertiesEvent;
+            watched.PlaybackInfoChanged += OnSessionEvent;
+            watched.TimelinePropertiesChanged += OnSessionEvent;
         }
     }
 
@@ -69,7 +122,8 @@ public sealed class MediaBridge
                 if (failures == 0) Log.Write($"Report failed: {e.Message}");
                 Track(false);
             }
-            await Task.Delay(ReportEvery, ct);
+            // Next report as soon as something changes, or after a second at the latest
+            if (await changed.WaitAsync(ReportEvery, ct)) await Task.Delay(SettleTime, ct);
         }
     }
 
@@ -131,6 +185,20 @@ public sealed class MediaBridge
             duration = (long)Math.Max(0, end.TotalMilliseconds);
         }
 
+        // While skipping, players briefly report a blank song, or drop their session
+        // entirely. Keep showing the last song through gaps of up to a few seconds.
+        if (title.Length > 0)
+        {
+            lastSong = (title, artist, album);
+            lastSongAt = DateTime.Now;
+        }
+        else if (lastSong.Title.Length > 0 && DateTime.Now - lastSongAt < HoldBlank)
+        {
+            Log.Write($"Blank gap ({(session == null ? "no session" : "no title")}), holding \"{lastSong.Title}\"");
+            (title, artist, album) = lastSong;
+            props = null;  // no art from a blank moment
+        }
+
         // Sent as a plain string so it has a Content-Length; the device's web server
         // can't read the chunked bodies PostAsJsonAsync produces.
         var body = new { token = Device!.Token, title, artist, album, playing, position, duration };
@@ -142,13 +210,27 @@ public sealed class MediaBridge
         string status = title.Length == 0 ? "Nothing playing" : $"{(playing ? "Playing" : "Paused")}: {artist} - {title}";
         if (status != NowPlaying) { NowPlaying = status; StatusChanged?.Invoke(); }
 
-        // Album art only when the song changes (the device drops it on a new song)
+        // Album art: check the cover when the song info changes, and keep checking for
+        // the first seconds of a song, since browsers swap their icon for the real cover
+        // a moment later. Only send it when the pixels actually differ.
         string artKey = title + "|" + artist;
-        if (title.Length > 0 && artKey != lastArtKey && props?.Thumbnail != null)
+        if (artKey != artTrack) { artTrack = artKey; artTrackSince = DateTime.Now; lastArtHash = 0; }
+        bool propsEvent = Interlocked.Exchange(ref propsChanged, 0) == 1;
+        bool settling = DateTime.Now - artTrackSince < ArtSettleWindow;
+        if (title.Length > 0 && props?.Thumbnail != null && (propsEvent || settling || lastArtHash == 0))
         {
             byte[]? pixels = await ArtAsync(props.Thumbnail);
-            if (pixels != null && await SendArtAsync(pixels, ct)) lastArtKey = artKey;
+            ulong hash = pixels == null ? 0 : Fingerprint(pixels);
+            if (pixels != null && hash != lastArtHash && await SendArtAsync(pixels, ct)) lastArtHash = hash;
         }
+    }
+
+    // FNV-1a over the pixels; never 0 so 0 can mean "nothing sent"
+    static ulong Fingerprint(byte[] data)
+    {
+        ulong h = 14695981039346656037;
+        foreach (byte b in data) { h ^= b; h *= 1099511628211; }
+        return h == 0 ? 1 : h;
     }
 
     // Sends the art 20 rows at a time; one big upload is more memory than the device can spare
@@ -170,6 +252,16 @@ public sealed class MediaBridge
         return true;
     }
 
+    // Browsers (and some players) hand Windows their own app icon until the real cover
+    // loads. Icons are small and have see-through corners; album covers are neither.
+    static bool LooksLikeAppIcon(Bitmap img)
+    {
+        if (img.Width < 100 || img.Height < 100) return true;
+        int w = img.Width - 1, h = img.Height - 1;
+        return img.GetPixel(0, 0).A < 255 || img.GetPixel(w, 0).A < 255
+            || img.GetPixel(0, h).A < 255 || img.GetPixel(w, h).A < 255;
+    }
+
     // Center-crops the thumbnail to a square, scales it to 120x120 and packs it as
     // little-endian RGB565, the display's own pixel format.
     static async Task<byte[]?> ArtAsync(Windows.Storage.Streams.IRandomAccessStreamReference thumb)
@@ -179,6 +271,11 @@ public sealed class MediaBridge
             using var ras = await thumb.OpenReadAsync();
             using var stream = ras.AsStreamForRead();
             using var src = new Bitmap(stream);
+            if (LooksLikeAppIcon(src))
+            {
+                Log.Write($"Skipped app icon thumbnail ({src.Width}x{src.Height})");
+                return null;
+            }
             int side = Math.Min(src.Width, src.Height);
             var crop = new Rectangle((src.Width - side) / 2, (src.Height - side) / 2, side, side);
 

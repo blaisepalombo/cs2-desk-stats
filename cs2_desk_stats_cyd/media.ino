@@ -62,6 +62,7 @@ void handleMediaArt() {
   int row = server.arg("row").toInt();
   if (row < 0 || row % ART_CHUNK_ROWS || row >= ART) { server.send(400, "text/plain", "bad row"); return; }
   if (!artBuf) artBuf = (uint16_t*)malloc(ART * ART * 2);
+  if (row == 0) artChunks = 0;  // a new picture starts (e.g. the real cover replacing a browser icon)
   const size_t chunkBytes = ART * ART_CHUNK_ROWS * 2;
   const String& b64 = server.arg("plain");
   size_t len = 0;
@@ -71,7 +72,7 @@ void handleMediaArt() {
   server.send(ok ? 200 : 400, "text/plain", ok ? "ok" : "bad art");
   if (!ok) return;
   artChunks |= 1 << (row / ART_CHUNK_ROWS);
-  if (artChunks == (1 << ART_CHUNKS) - 1 && !artValid) {  // all six pieces are in
+  if (artChunks == (1 << ART_CHUNKS) - 1) {  // all six pieces are in
     artValid = true;
     if (app == APP_MEDIA) dirty = true;
   }
