@@ -171,17 +171,18 @@ void drawMedia(TFT_eSPI* g) {
     iconRing(g, 76, 76, 14, C_OUTLINE);
   }
 
-  // Title (up to two lines), artist, album
+  // Title (up to two lines), artist, album as one block, centered beside the art
   const int TX = 150, TW = 154;
   String lines[2];
   useFont(g, FONT_TITLE);
   int n = wrapText(g, media.title, TW, 2, lines);
-  for (int i = 0; i < n; i++) drawText(g, lines[i], TX, 40 + i * 22, C_TEXT, C_BG);
-  int y = n > 1 ? 82 : 60;
+  int y = n > 1 ? 53 : 65;                     // first title baseline
+  for (int i = 0; i < n; i++) drawText(g, lines[i], TX, y + i * 24, C_TEXT, C_BG);
+  y += (n - 1) * 24 + 21;                      // artist baseline
   useFont(g, FONT_ARTIST);
   drawText(g, ellipsize(g, media.artist, TW), TX, y, C_ARTIST, C_BG);
   useFont(g, FONT_ALBUM);
-  drawText(g, ellipsize(g, media.album, TW), TX, y + 16, C_DIM, C_BG);
+  drawText(g, ellipsize(g, media.album, TW), TX, y + 17, C_DIM, C_BG);
 
   // Progress bar and times
   uint32_t pos = mediaPosition();

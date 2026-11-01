@@ -46,6 +46,6 @@ A standalone desk gadget that shows live Counter-Strike 2 stats (kills, deaths, 
 - Planned 3D printer: Bambu Lab A1 mini (not bought yet).
 
 ## Later / ideas
-- Hell Let Loose support (user plays on Epic, server "Wild West Rangers"): only via servers running **CRCON** with public stats. CRCON source has `get_live_scoreboard` / `get_live_game_stats` endpoints in `rconweb/api/scoreboards.py`; need to confirm they're public and that WWR runs CRCON. Reading game memory/network is off the table (Easy Anti-Cheat).
+- Hell Let Loose: shelved (2026-11-01). Only possible via servers running CRCON with public stats (`/api/get_live_game_stats`, ~130 KB for a full server, so the companion would have to fetch it); no way to detect which server you joined and 15-30 s delays. Not worth it.
 - Other games: Lethal Company (existing LethalWebsocketEvents mod), War Thunder (local 8111 API).
 - Feature ideas: match recap, personal records, speaker sounds, low-HP pulse, phone settings page, desk-dashboard mode that switches to CS2 when a match starts.

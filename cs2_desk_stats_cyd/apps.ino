@@ -1,17 +1,16 @@
 // ------------------------- Apps: picker, settings, saved preferences -------------------------
-// Hold the screen -> APPS opens the picker. Tiles: CS2, MEDIA, HLL (soon), SETTINGS, two free slots.
+// Hold the screen -> APPS opens the picker. Tiles: CS2, MEDIA, SETTINGS and three free slots for future apps.
 
 // Muted app colors; the running app's tile gets its color as the outline
 const uint16_t C_APP_CS2   = RGB(212, 162, 95);
 const uint16_t C_APP_MEDIA = RGB(134, 184, 154);
-const uint16_t C_APP_HLL   = RGB(110, 117, 88);
 const uint16_t C_APP_SET   = RGB(154, 163, 173);
-const uint16_t C_SOON      = RGB(92, 97, 104);
+const uint16_t C_SOON      = RGB(92, 97, 104);   // dim gray for off states and separators
 
 const int TILE_X[3] = {16, 114, 212};
 const int TILE_Y[2] = {52, 144};
 const int TILE_W = 92, TILE_H = 84;
-enum Tile { TILE_CS2, TILE_MEDIA, TILE_HLL, TILE_SETTINGS, TILE_FREE1, TILE_FREE2 };
+enum Tile { TILE_CS2, TILE_MEDIA, TILE_FREE1, TILE_SETTINGS, TILE_FREE2, TILE_FREE3 };
 
 const int SLEEP_CHOICES[5] = {2, 5, 10, 30, 0};  // minutes, 0 = never
 
@@ -81,21 +80,6 @@ void iconAppMedia(TFT_eSPI* g, int cx, int cy, uint16_t c) {
   line2(g, cx + 7, cy, cx - 4, cy - 7, c);
 }
 
-// Allied white star in a circle (WWII)
-void iconAppHll(TFT_eSPI* g, int cx, int cy, uint16_t c) {
-  iconRing(g, cx, cy, 14, c);
-  float px[10], py[10];
-  for (int i = 0; i < 10; i++) {
-    float a = (-90 + i * 36) * DEG_TO_RAD, r = (i % 2) ? 4 : 10;
-    px[i] = cx + cosf(a) * r;
-    py[i] = cy + sinf(a) * r;
-  }
-  for (int i = 0; i < 10; i++) {
-    int j = (i + 1) % 10;
-    line2(g, px[i], py[i], px[j], py[j], c);
-  }
-}
-
 void iconAppSettings(TFT_eSPI* g, int cx, int cy, uint16_t c) {
   const int knob[3] = {-6, 6, -2};
   for (int i = 0; i < 3; i++) {
@@ -142,10 +126,6 @@ void drawPicker(TFT_eSPI* g) {
         drawTileOutline(g, x, y, app == APP_MEDIA ? C_APP_MEDIA : C_OUTLINE);
         iconAppMedia(g, cx, cy, C_APP_MEDIA);
         break;
-      case TILE_HLL:
-        drawTileOutline(g, x, y, C_LINE);
-        iconAppHll(g, cx, cy, C_APP_HLL);
-        break;
       case TILE_SETTINGS:
         drawTileOutline(g, x, y, C_OUTLINE);
         iconAppSettings(g, cx, cy, C_APP_SET);
@@ -156,14 +136,13 @@ void drawPicker(TFT_eSPI* g) {
     }
   }
 
-  const char* names[4] = {"CS2", "MEDIA", "HLL", "SETTINGS"};
+  const int named[3] = {TILE_CS2, TILE_MEDIA, TILE_SETTINGS};
+  const char* names[3] = {"CS2", "MEDIA", "SETTINGS"};
   useFont(g, FONT_BOLD13);
-  for (int t = 0; t < 4; t++) {
-    drawCentered(g, names[t], TILE_X[t % 3] + TILE_W / 2, TILE_Y[t / 3] + 70,
-                 t == TILE_HLL ? C_SOON : C_TEXT, C_BG, 2);
+  for (int i = 0; i < 3; i++) {
+    int t = named[i];
+    drawCentered(g, names[i], TILE_X[t % 3] + TILE_W / 2, TILE_Y[t / 3] + 70, C_TEXT, C_BG, 2);
   }
-  useFont(g, FONT_LABEL);
-  drawCentered(g, "SOON", TILE_X[2] + TILE_W / 2, TILE_Y[0] + 14, C_SOON, C_BG, 1.5f);
 }
 
 void onPickerTap(int x, int y) {
@@ -173,7 +152,7 @@ void onPickerTap(int x, int y) {
     if (t == TILE_CS2)      setApp(APP_CS2);
     if (t == TILE_MEDIA)    setApp(APP_MEDIA);
     if (t == TILE_SETTINGS) { screen = SCR_SETTINGS; dirty = true; }
-    return;  // HLL and free slots do nothing yet
+    return;  // free slots do nothing yet
   }
 }
 
