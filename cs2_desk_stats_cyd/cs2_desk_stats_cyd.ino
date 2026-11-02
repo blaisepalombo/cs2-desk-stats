@@ -49,7 +49,7 @@
 #include "fonts.h"
 
 // ------------------------- Settings -------------------------
-const char*    FW_VERSION      = "1.7";           // shown on /status
+const char*    FW_VERSION      = "1.8";           // shown on /status
 String         authToken;                         // per-device key made on first boot (setup.ino); must match the .cfg
 const uint16_t GSI_PORT        = 3000;            // must match the .cfg file
 const bool     INVERT_DISPLAY  = false;           // set true if colors look inverted (some USB-C CYDs)

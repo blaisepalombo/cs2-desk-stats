@@ -79,7 +79,7 @@ String deviceAddress() {
 // The CS2 Game State Integration file, pre-filled for this device
 String cfgText() {
   return String("\"CS2 Desk Stats v1\"\n{\n") +
-         "  \"uri\"       \"http://" + deviceAddress() + "\"\n"
+         "  \"uri\"       \"http://" + deviceName() + ".local:" + String(GSI_PORT) + "\"\n"   // name, not IP: survives IP changes
          "  \"timeout\"   \"5.0\"\n"
          "  \"buffer\"    \"0.1\"\n"
          "  \"throttle\"  \"0.1\"\n"
