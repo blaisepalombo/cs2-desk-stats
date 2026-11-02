@@ -7,7 +7,7 @@ const char SETUP_PAGE[] PROGMEM = R"HTML(<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CS2 Desk Stats setup</title>
+<title>deskpec</title>
 <style>
   :root { --bg:#000; --text:#ece9e4; --dim:#8b9097; --line:#2a2e34; --sage:#86b89a; }
   * { box-sizing: border-box; }
@@ -31,7 +31,7 @@ const char SETUP_PAGE[] PROGMEM = R"HTML(<!doctype html>
 </head>
 <body>
 <main>
-  <p class="eyebrow">CS2 Desk Stats &middot; {{IP}}</p>
+  <p class="eyebrow">deskpec &middot; {{NAME}}</p>
   <h1>Connect CS2 to your display</h1>
   <ol>
     <li>
@@ -78,7 +78,7 @@ String deviceAddress() {
 
 // The CS2 Game State Integration file, pre-filled for this device
 String cfgText() {
-  return String("\"CS2 Desk Stats v1\"\n{\n") +
+  return String("\"deskpec\"\n{\n") +
          "  \"uri\"       \"http://" + deviceName() + ".local:" + String(GSI_PORT) + "\"\n"   // name, not IP: survives IP changes
          "  \"timeout\"   \"5.0\"\n"
          "  \"buffer\"    \"0.1\"\n"
@@ -95,15 +95,15 @@ String cfgText() {
          "  }\n}\n";
 }
 
-void handleSetupPage() {
+void handleSetupPage(WebServer& srv) {
   String html = FPSTR(SETUP_PAGE);
-  html.replace("{{IP}}", WiFi.localIP().toString());
-  server.send(200, "text/html; charset=utf-8", html);
+  html.replace("{{NAME}}", deviceName() + ".local");
+  srv.send(200, "text/html; charset=utf-8", html);
 }
 
-void handleConfigDownload() {
-  server.sendHeader("Content-Disposition", "attachment; filename=\"gamestate_integration_deskstats.cfg\"");
-  server.send(200, "application/octet-stream", cfgText());
+void handleConfigDownload(WebServer& srv) {
+  srv.sendHeader("Content-Disposition", "attachment; filename=\"gamestate_integration_deskstats.cfg\"");
+  srv.send(200, "application/octet-stream", cfgText());
 }
 
 // Called on every accepted CS2 packet: CS2 reached us on this address. Only
@@ -131,10 +131,10 @@ void iconWifi(TFT_eSPI* g, int cx, int cy, uint16_t c) {
   g->fillSmoothCircle(cx, cy, 2, c, C_BG);
 }
 
-void drawBootTopBar(TFT_eSPI* g, const char* right) {
+// Top bar says what's happening; no product name on the device's own screens
+void drawBootTopBar(TFT_eSPI* g, const char* label) {
   useFont(g, FONT_SMALL);
-  drawText(g, "CS2 DESK STATS", 16, 24, C_DIM, C_BG, 1.5f);
-  if (right) drawRight(g, right, 304, 24, C_DIM, C_BG, 1.5f);
+  drawText(g, label, 16, 24, C_DIM, C_BG, 1.5f);
   g->fillRect(16, 40, 288, 1, C_LINE);
 }
 
@@ -148,7 +148,7 @@ void drawBoot(BootScreen which) {
     useFont(g, FONT_LABEL);
     for (int i = 0; i < 3; i++) drawCentered(g, labels[i], W / 2, i == 0 ? 64 : 70 + i * 60, C_DIM, C_BG, 1.5f);
     useFont(g, FONT_TAKELABEL);
-    drawCentered(g, "CS2-STATS-SETUP", W / 2, 90, C_APP_MEDIA, C_BG, 2);
+    drawCentered(g, SETUP_AP_NAME, W / 2, 90, C_APP_MEDIA, C_BG, 1);   // exactly as phones list it
     useFont(g, FONT_BOLD13);
     drawCentered(g, "PICK YOUR 2.4 GHZ HOME WI-FI", W / 2, 150, C_TEXT, C_BG, 2);
     drawCentered(g, "THE DISPLAY CONNECTS ON ITS OWN", W / 2, 210, C_TEXT, C_BG, 2);
@@ -156,7 +156,7 @@ void drawBoot(BootScreen which) {
     g->fillRect(16, 168, 288, 1, C_LINE);
   } else {
     bool failed = which == BOOT_FAILED;
-    drawBootTopBar(g, nullptr);
+    drawBootTopBar(g, failed ? "WI-FI" : "STARTING UP");
     uint16_t c = failed ? C_DEATH : C_APP_MEDIA;
     iconWifi(g, W / 2, 122, c);
     if (failed) line2(g, 146, 100, 174, 126, c);

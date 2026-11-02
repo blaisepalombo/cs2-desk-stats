@@ -58,7 +58,7 @@ public static class Cs2Config
 
     // Same file the display offers as a download on its setup page
     static string Content(Device d) =>
-        "\"CS2 Desk Stats v1\"\n{\n" +
+        "\"deskpec\"\n{\n" +
         $"  \"uri\"       \"http://{d.Host ?? d.Ip}:{d.Port}\"\n" +   // the name survives IP changes
         "  \"timeout\"   \"5.0\"\n" +
         "  \"buffer\"    \"0.1\"\n" +

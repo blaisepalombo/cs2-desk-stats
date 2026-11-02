@@ -15,7 +15,7 @@ A standalone desk display that shows your live Counter-Strike 2 kills, deaths, a
 
 ## 2. Flash and connect
 1. Upload the sketch. (If upload stalls at "Connecting...", hold the **BOOT** button on the back until it starts.)
-2. On first boot the device creates a Wi-Fi network called **CS2-Stats-Setup**. Join it from your phone and choose your home Wi-Fi.
+2. On first boot the device creates a Wi-Fi network called **deskpec-setup**. Join it from your phone and choose your home Wi-Fi.
 3. The screen then shows its address, e.g. `http://192.168.1.50:3000`.
 
 Tip: give the device a fixed IP in your router settings (DHCP reservation) so the address never changes.

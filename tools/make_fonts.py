@@ -15,6 +15,7 @@ SEMI = os.path.join(ROOT, "fonts", "BarlowCondensed-SemiBold.ttf")
 OUT = os.path.join(ROOT, "cs2_desk_stats_cyd", "fonts.h")
 
 UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+LOWER = "abcdefghijklmnopqrstuvwxyz"
 DIGITS = "0123456789"
 # Song titles / artists: printable ASCII plus Latin-1 accents (é, ñ, ü...)
 TEXT = "".join(chr(c) for c in range(0x20, 0x7F)) + "".join(chr(c) for c in range(0xA1, 0x100))
@@ -22,7 +23,7 @@ TEXT = "".join(chr(c) for c in range(0x20, 0x7F)) + "".join(chr(c) for c in rang
 # name, ttf, pixel size, characters
 FONTS = [
     ("FONT_HERO",      BOLD, 58,  DIGITS + "."),
-    ("FONT_VALUE",     BOLD, 27,  DIGITS + "$,.-:/%K"),
+    ("FONT_VALUE",     BOLD, 27,  DIGITS + LOWER + "$,.-:/%K"),
     ("FONT_LABEL",     SEMI, 10,  UPPER + DIGITS + " /.-:%·"),
     ("FONT_SMALL",     SEMI, 11,  UPPER + DIGITS + " /.-:"),
     ("FONT_SMALL_B",   BOLD, 11,  UPPER + DIGITS + " "),
@@ -30,7 +31,7 @@ FONTS = [
     ("FONT_TAKE",      BOLD, 120, DIGITS),
     ("FONT_RESULT",    BOLD, 48,  "WINLOSTE: " + DIGITS),
     ("FONT_ACE",       BOLD, 104, "ACE"),
-    ("FONT_TAKELABEL", BOLD, 22,  UPPER + DIGITS + " -"),
+    ("FONT_TAKELABEL", BOLD, 22,  UPPER + LOWER + DIGITS + " -"),
     ("FONT_CAPTION",   SEMI, 13,  UPPER + DIGITS + " ·"),
     ("FONT_TITLE",     BOLD, 22,  TEXT),
     ("FONT_ARTIST",    SEMI, 13,  TEXT),

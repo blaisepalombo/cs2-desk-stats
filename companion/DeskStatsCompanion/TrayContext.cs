@@ -36,7 +36,7 @@ public sealed class TrayContext : ApplicationContext
         tray = new NotifyIcon
         {
             Icon = MakeIcon(),
-            Text = "Desk Stats Companion",
+            Text = "deskpec",
             ContextMenuStrip = menu,
             Visible = true,
         };
@@ -55,9 +55,9 @@ public sealed class TrayContext : ApplicationContext
     void UpdateStatus()
     {
         var d = bridge.Device;
-        deviceItem.Text = d == null ? "Looking for the desk display..." : $"Connected to {d.Ip}";
+        deviceItem.Text = d == null ? "Looking for the display..." : $"Connected to {d.Host ?? d.Ip}";
         playingItem.Text = Shorten(bridge.NowPlaying, 60);
-        tray.Text = Shorten(d == null ? "Desk Stats: looking for the display" : $"Desk Stats: {bridge.NowPlaying}", 63);
+        tray.Text = Shorten(d == null ? "deskpec: looking for the display" : $"deskpec: {bridge.NowPlaying}", 63);
     }
 
     static string Shorten(string s, int max) => s.Length <= max ? s : s[..(max - 3)] + "...";

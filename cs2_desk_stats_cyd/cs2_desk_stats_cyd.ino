@@ -1,5 +1,5 @@
 /*
-  CS2 Desk Stats — v1.3 firmware for the "Cheap Yellow Display" (CYD)
+  deskpec: desk display firmware for the "Cheap Yellow Display" (CYD)
   ------------------------------------------------------------
   A standalone desk display for Counter-Strike 2 that shows your
   live kills / deaths / assists, health, cash, round and K/D.
@@ -49,7 +49,8 @@
 #include "fonts.h"
 
 // ------------------------- Settings -------------------------
-const char*    FW_VERSION      = "1.8";           // shown on /status
+const char*    FW_VERSION      = "1.9";           // shown on /status
+const char*    SETUP_AP_NAME   = "deskpec-setup"; // Wi-Fi network the device makes on first boot
 String         authToken;                         // per-device key made on first boot (setup.ino); must match the .cfg
 const uint16_t GSI_PORT        = 3000;            // must match the .cfg file
 const bool     INVERT_DISPLAY  = false;           // set true if colors look inverted (some USB-C CYDs)
@@ -114,6 +115,7 @@ const int HALF_H = H / 2;
 TFT_eSPI    tft;
 TFT_eSprite spr(&tft);
 WebServer   server(GSI_PORT);
+WebServer   webServer(80);    // setup page on the normal web port: just type deskpec-xxxx.local
 
 SPIClass            touchSPI(VSPI);
 XPT2046_Touchscreen ts(XPT2046_CS, XPT2046_IRQ);
@@ -565,11 +567,12 @@ void iconPlus(TFT_eSPI* g, int x, int y, uint16_t c) {
 }
 
 // ------------------------- Screens -------------------------
-// Idle screen between matches; the address is what goes in the CS2 .cfg
+// Idle screen between matches. The address is the device's network name, which
+// stays the same when the IP changes (type it in a browser for the setup page).
 void drawWaiting(TFT_eSPI* g) {
   g->fillRect(0, 0, W, H, C_BG);
   useFont(g, FONT_SMALL);
-  drawText(g, "CS2 DESK STATS", 16, 24, C_DIM, C_BG, 1.5f);
+  drawText(g, "CS2", 16, 24, C_DIM, C_BG, 1.5f);
   drawRight(g, "HOLD FOR MENU", 304, 24, C_DIM, C_BG, 1.5f);
   g->fillRect(16, 40, 288, 1, C_LINE);
 
@@ -580,12 +583,9 @@ void drawWaiting(TFT_eSPI* g) {
 
   g->fillRect(16, 176, 288, 1, C_LINE);
   useFont(g, FONT_LABEL);
-  // Amber when the address changed and CS2 hasn't reached the new one yet
-  bool moved = addressChanged();
-  drawCentered(g, moved ? "NEW ADDRESS \u00b7 OPEN IT IN A BROWSER FOR A NEW CONFIG" : "DEVICE ADDRESS",
-               W / 2, 196, moved ? C_AMBER : C_DIM, C_BG, 1.5f);
+  drawCentered(g, "DEVICE ADDRESS", W / 2, 196, C_DIM, C_BG, 1.5f);
   useFont(g, FONT_VALUE);
-  drawCentered(g, WiFi.localIP().toString() + ":" + String(GSI_PORT), W / 2, 224, moved ? C_AMBER : C_TEXT, C_BG);
+  drawCentered(g, deviceName() + ".local", W / 2, 224, C_TEXT, C_BG);
 }
 
 // Thick straight line as two triangles (safe on 8-bit sprites)
@@ -1083,15 +1083,15 @@ void setup() {
 
   drawBoot(BOOT_CONNECTING);
 
-  // First boot: device creates a Wi-Fi network called "CS2-Stats-Setup".
+  // First boot: device creates a Wi-Fi network called "deskpec-setup".
   // Join it from your phone and pick your home Wi-Fi. Saved after that.
   // Network name, e.g. deskpec-3f2a (.local): found by name even when the IP changes
   WiFi.setHostname(deviceName().c_str());
   WiFiManager wm;
-  wm.setTitle("CS2 Desk Stats");
+  wm.setTitle("deskpec");
   wm.setClass("invert");  // dark setup page on the phone, to match the display
   wm.setAPCallback([](WiFiManager*) { drawBoot(BOOT_SETUP); });
-  if (!wm.autoConnect("CS2-Stats-Setup")) {
+  if (!wm.autoConnect(SETUP_AP_NAME)) {
     drawBoot(BOOT_FAILED);
     delay(3000);
     ESP.restart();
@@ -1105,8 +1105,11 @@ void setup() {
   WiFi.setSleep(false);
 
   server.on("/", HTTP_POST, handleGsi);
-  server.on("/", HTTP_GET, handleSetupPage);
-  server.on("/config", HTTP_GET, handleConfigDownload);
+  server.on("/", HTTP_GET, [] { handleSetupPage(server); });
+  server.on("/config", HTTP_GET, [] { handleConfigDownload(server); });
+  webServer.on("/", HTTP_GET, [] { handleSetupPage(webServer); });
+  webServer.on("/config", HTTP_GET, [] { handleConfigDownload(webServer); });
+  webServer.begin();
   server.on("/update", HTTP_POST, handleUpdateDone, handleUpdateUpload);
   server.on("/status", HTTP_GET, handleStatus);
   server.on("/discover", HTTP_GET, handleDiscoverHttp);
@@ -1129,6 +1132,7 @@ void setup() {
 
 void loop() {
   server.handleClient();
+  webServer.handleClient();
   handleDiscovery();
   uint32_t now = millis();
 
