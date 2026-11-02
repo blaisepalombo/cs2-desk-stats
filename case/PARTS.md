@@ -3,8 +3,9 @@
 | Part | Qty | Notes |
 |---|---|---|
 | ESP32-2432S028R "Cheap Yellow Display" | 1 | The display board |
-| USB-C power breakout board, **with 5.1k CC resistors** | 1 | Power-only (2-pin VBUS/GND type is fine). Without the CC resistors, USB-C to USB-C chargers won't turn on. About 12 x 10 mm; measure yours |
-| Thin hookup wire (e.g. 26-28 AWG), red + black | ~8 cm each | Soldered from the breakout to the display board's **P1** pins (no plug: there's no room for one at the board edge) |
+| USB-C power socket **with red/black wires already attached** ("USB-C female 2-pin power connector with leads"), **with 5.1k CC resistors** / "works with C-to-C" | 1 | Easiest: only the two P1 joints to solder. Without the CC resistors, USB-C to USB-C chargers won't turn on. The case's holder gets fitted to the exact socket you buy (measure it) |
+| *or:* bare USB-C power breakout board + 26-28 AWG red/black wire, ~8 cm each | 1 | Same thing, but 4 solder joints (2 on the breakout, 2 on P1) |
+| Soldering iron + rosin-core solder, multimeter | tools | Harbor Freight basics are fine; the multimeter confirms VIN/GND before powering up |
 | M2.5 x 6 mm self-tapping screws, pan head | 4 | Board to front panel, from behind |
 | 1" steel fender washers | 2 to 4 | Weight, in the two floor pockets |
 | Rubber feet, about 10 mm | 4 | Stick into the recesses underneath |
