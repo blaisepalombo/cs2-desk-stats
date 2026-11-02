@@ -48,7 +48,7 @@
 #include "fonts.h"
 
 // ------------------------- Settings -------------------------
-const char*    FW_VERSION      = "1.5";           // shown on /status
+const char*    FW_VERSION      = "1.6";           // shown on /status
 String         authToken;                         // per-device key made on first boot (setup.ino); must match the .cfg
 const uint16_t GSI_PORT        = 3000;            // must match the .cfg file
 const bool     INVERT_DISPLAY  = false;           // set true if colors look inverted (some USB-C CYDs)
@@ -1096,11 +1096,16 @@ void setup() {
   // Allocate the screen buffer after Wi-Fi so Wi-Fi gets its memory first.
   createScreenBuffer();
 
+  // Keep Wi-Fi awake: in power-save it sleeps through broadcasts and the
+  // companion can't find the device.
+  WiFi.setSleep(false);
+
   server.on("/", HTTP_POST, handleGsi);
   server.on("/", HTTP_GET, handleSetupPage);
   server.on("/config", HTTP_GET, handleConfigDownload);
   server.on("/update", HTTP_POST, handleUpdateDone, handleUpdateUpload);
   server.on("/status", HTTP_GET, handleStatus);
+  server.on("/discover", HTTP_GET, handleDiscoverHttp);
   server.on("/media", HTTP_POST, handleMediaPost);
   server.on("/media/cmd", HTTP_GET, handleMediaCmd);
   server.on("/media/art", HTTP_POST, handleMediaArt);

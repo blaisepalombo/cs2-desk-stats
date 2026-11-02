@@ -83,13 +83,22 @@ void beginDiscovery() {
   discoveryUdp.begin(DISCOVERY_PORT);
 }
 
+String discoveryReply() {
+  return String("{\"name\":\"CS2 Desk Stats\",\"port\":") + GSI_PORT + ",\"token\":\"" + authToken + "\"}";
+}
+
+// Same answer over HTTP, for when broadcasts don't get through (the companion scans for it)
+void handleDiscoverHttp() {
+  server.send(200, "application/json", discoveryReply());
+}
+
 void handleDiscovery() {
   if (!discoveryUdp.parsePacket()) return;
   char buf[32];
   int n = discoveryUdp.read(buf, sizeof(buf) - 1);
   buf[max(n, 0)] = 0;
   if (strcmp(buf, "DESKSTATS_DISCOVER") != 0) return;
-  String reply = String("{\"name\":\"CS2 Desk Stats\",\"port\":") + GSI_PORT + ",\"token\":\"" + authToken + "\"}";
+  String reply = discoveryReply();
   discoveryUdp.beginPacket(discoveryUdp.remoteIP(), discoveryUdp.remotePort());
   discoveryUdp.print(reply);
   discoveryUdp.endPacket();
