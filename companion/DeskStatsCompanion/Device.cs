@@ -5,8 +5,9 @@ using System.Text.Json;
 
 namespace DeskStatsCompanion;
 
-// Where the desk display lives on the network
-public record Device(string Ip, int Port, string Token)
+// Where the desk display lives on the network. Host is its network name
+// (e.g. deskpec-2288.local), which keeps working when the IP changes.
+public record Device(string Ip, int Port, string Token, string? Host = null)
 {
     public string BaseUrl => $"http://{Ip}:{Port}";
 }
@@ -54,7 +55,7 @@ public static class DeviceFinder
                 using var json = JsonDocument.Parse(await http.GetStringAsync($"http://{ip}:3000/discover", found.Token));
                 int port = json.RootElement.GetProperty("port").GetInt32();
                 string token = json.RootElement.GetProperty("token").GetString() ?? "";
-                result ??= new Device(ip.ToString(), port, token);
+                result ??= new Device(ip.ToString(), port, token, HostOf(json));
                 found.Cancel();  // got it; stop the rest
             }
             catch (Exception e) when (e is HttpRequestException or TaskCanceledException or OperationCanceledException
@@ -101,7 +102,7 @@ public static class DeviceFinder
             using var json = JsonDocument.Parse(reply.Buffer);
             int port = json.RootElement.GetProperty("port").GetInt32();
             string token = json.RootElement.GetProperty("token").GetString() ?? "";
-            return new Device(reply.RemoteEndPoint.Address.ToString(), port, token);
+            return new Device(reply.RemoteEndPoint.Address.ToString(), port, token, HostOf(json));
         }
         catch (Exception e) when (e is OperationCanceledException or SocketException or JsonException or KeyNotFoundException)
         {
@@ -109,6 +110,9 @@ public static class DeviceFinder
             return null;
         }
     }
+
+    static string? HostOf(JsonDocument json) =>
+        json.RootElement.TryGetProperty("host", out var h) ? h.GetString() : null;
 
     static async Task<bool> IsAliveAsync(Device device, CancellationToken ct)
     {

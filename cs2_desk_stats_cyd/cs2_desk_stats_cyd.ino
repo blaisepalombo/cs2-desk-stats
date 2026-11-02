@@ -45,10 +45,11 @@
 #include <TFT_eSPI.h>
 #include <XPT2046_Touchscreen.h>
 #include <Preferences.h>
+#include <ESPmDNS.h>
 #include "fonts.h"
 
 // ------------------------- Settings -------------------------
-const char*    FW_VERSION      = "1.6";           // shown on /status
+const char*    FW_VERSION      = "1.7";           // shown on /status
 String         authToken;                         // per-device key made on first boot (setup.ino); must match the .cfg
 const uint16_t GSI_PORT        = 3000;            // must match the .cfg file
 const bool     INVERT_DISPLAY  = false;           // set true if colors look inverted (some USB-C CYDs)
@@ -412,6 +413,7 @@ void handleGsi() {
 void handleStatus() {
   JsonDocument out;
   out["version"]    = FW_VERSION;
+  out["name"]       = deviceName() + ".local";
   out["inMatch"]    = s.inMatch;
   out["isMe"]       = s.isMe;
   out["map"]        = s.map;
@@ -1083,6 +1085,8 @@ void setup() {
 
   // First boot: device creates a Wi-Fi network called "CS2-Stats-Setup".
   // Join it from your phone and pick your home Wi-Fi. Saved after that.
+  // Network name, e.g. deskpec-3f2a (.local): found by name even when the IP changes
+  WiFi.setHostname(deviceName().c_str());
   WiFiManager wm;
   wm.setTitle("CS2 Desk Stats");
   wm.setClass("invert");  // dark setup page on the phone, to match the display
@@ -1111,6 +1115,7 @@ void setup() {
   server.on("/media/art", HTTP_POST, handleMediaArt);
   server.begin();
   beginDiscovery();
+  if (MDNS.begin(deviceName().c_str())) MDNS.addService("http", "tcp", GSI_PORT);
 
   lastActivity = millis();  // auto-sleep countdown starts at boot
 

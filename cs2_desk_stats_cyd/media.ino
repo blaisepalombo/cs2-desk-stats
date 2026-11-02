@@ -84,7 +84,8 @@ void beginDiscovery() {
 }
 
 String discoveryReply() {
-  return String("{\"name\":\"CS2 Desk Stats\",\"port\":") + GSI_PORT + ",\"token\":\"" + authToken + "\"}";
+  return String("{\"name\":\"") + deviceName() + "\",\"host\":\"" + deviceName() + ".local\",\"port\":" + GSI_PORT +
+         ",\"token\":\"" + authToken + "\"}";
 }
 
 // Same answer over HTTP, for when broadcasts don't get through (the companion scans for it)

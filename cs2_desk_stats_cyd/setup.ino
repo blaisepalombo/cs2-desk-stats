@@ -62,6 +62,16 @@ String makeToken() {
   return String(buf);
 }
 
+// "deskpec-" plus the last two bytes of the chip's MAC, so two devices on one
+// network never share a name
+String deviceName() {
+  uint8_t mac[6];
+  esp_efuse_mac_get_default(mac);
+  char buf[16];
+  snprintf(buf, sizeof(buf), "deskpec-%02x%02x", mac[4], mac[5]);
+  return String(buf);
+}
+
 String deviceAddress() {
   return WiFi.localIP().toString() + ":" + String(GSI_PORT);
 }
