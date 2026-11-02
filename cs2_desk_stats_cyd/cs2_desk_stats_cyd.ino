@@ -1,4 +1,4 @@
-﻿/*
+/*
   deskpec: desk display firmware for the "Cheap Yellow Display" (CYD)
   ------------------------------------------------------------
   A standalone desk display for Counter-Strike 2 that shows your
