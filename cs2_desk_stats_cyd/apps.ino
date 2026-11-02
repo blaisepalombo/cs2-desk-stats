@@ -157,7 +157,7 @@ void onPickerTap(int x, int y) {
 }
 
 // ---- Settings ----
-const Btn SETTINGS_BACK = {16, 180, 288, 44, 0};
+const Btn SETTINGS_BACK = {16, 172, 288, 44, 0};
 
 String sleepLabel() {
   return sleepMinutes == 0 ? String("NEVER") : String(sleepMinutes) + " MIN";
@@ -188,6 +188,10 @@ void drawSettings(TFT_eSPI* g) {
   g->fillRect(16, 104, 288, 1, C_LINE);
   g->fillRect(16, 160, 288, 1, C_LINE);
   drawButton(g, SETTINGS_BACK, "BACK", C_TEXT);
+
+  // Device address, for the setup page or if the companion can't find it
+  useFont(g, FONT_LABEL);
+  drawCentered(g, deviceName() + ".local", W / 2, 232, C_SOON, C_BG, 1);
 }
 
 void onSettingsTap(int x, int y) {

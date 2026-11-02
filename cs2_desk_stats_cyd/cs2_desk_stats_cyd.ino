@@ -1,4 +1,4 @@
-/*
+﻿/*
   deskpec: desk display firmware for the "Cheap Yellow Display" (CYD)
   ------------------------------------------------------------
   A standalone desk display for Counter-Strike 2 that shows your
@@ -49,7 +49,7 @@
 #include "fonts.h"
 
 // ------------------------- Settings -------------------------
-const char*    FW_VERSION      = "1.9";           // shown on /status
+const char*    FW_VERSION      = "1.10";           // shown on /status
 const char*    SETUP_AP_NAME   = "deskpec-setup"; // Wi-Fi network the device makes on first boot
 String         authToken;                         // per-device key made on first boot (setup.ino); must match the .cfg
 const uint16_t GSI_PORT        = 3000;            // must match the .cfg file
@@ -458,7 +458,7 @@ void useFont(TFT_eSPI* g, const uint8_t* font) {
   loadedFont = font;
 }
 
-// Reads one character from a UTF-8 string (enough for "·")
+// Reads one character from a UTF-8 string (enough for "Â·")
 uint16_t nextCode(const String& t, unsigned& i) {
   uint8_t c = t[i++];
   if (c < 0x80) return c;
@@ -567,8 +567,7 @@ void iconPlus(TFT_eSPI* g, int x, int y, uint16_t c) {
 }
 
 // ------------------------- Screens -------------------------
-// Idle screen between matches. The address is the device's network name, which
-// stays the same when the IP changes (type it in a browser for the setup page).
+// Idle screen between matches (the device address lives in Settings)
 void drawWaiting(TFT_eSPI* g) {
   g->fillRect(0, 0, W, H, C_BG);
   useFont(g, FONT_SMALL);
@@ -577,15 +576,9 @@ void drawWaiting(TFT_eSPI* g) {
   g->fillRect(16, 40, 288, 1, C_LINE);
 
   useFont(g, FONT_TAKELABEL);
-  drawCentered(g, "WAITING FOR A MATCH", W / 2, 106, C_TEXT, C_BG, 3);
+  drawCentered(g, "WAITING FOR A MATCH", W / 2, 138, C_TEXT, C_BG, 3);
   useFont(g, FONT_CAPTION);
-  drawCentered(g, "JOIN A GAME TO SEE YOUR STATS", W / 2, 126, C_DIM, C_BG, 2);
-
-  g->fillRect(16, 176, 288, 1, C_LINE);
-  useFont(g, FONT_LABEL);
-  drawCentered(g, "DEVICE ADDRESS", W / 2, 196, C_DIM, C_BG, 1.5f);
-  useFont(g, FONT_VALUE);
-  drawCentered(g, deviceName() + ".local", W / 2, 224, C_TEXT, C_BG);
+  drawCentered(g, "JOIN A GAME TO SEE YOUR STATS", W / 2, 158, C_DIM, C_BG, 2);
 }
 
 // Thick straight line as two triangles (safe on 8-bit sprites)
@@ -695,7 +688,7 @@ void drawAce(TFT_eSPI* g) {
   float x = W / 2 - (5 * size + 4 * gap) / 2;
   for (int i = 0; i < 5; i++) iconSkull(g, x + i * (size + gap), 158, k, C_TEXT, C_BG);
   useFont(g, FONT_CAPTION);
-  drawCentered(g, "5 KILLS · ROUND " + String(takeoverValue), W / 2, 212, C_DIM, C_BG, 2);
+  drawCentered(g, "5 KILLS Â· ROUND " + String(takeoverValue), W / 2, 212, C_DIM, C_BG, 2);
 }
 
 // Kill streak (deathmatch / arms race): big number on deep amber
