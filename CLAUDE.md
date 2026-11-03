@@ -32,12 +32,20 @@ A standalone desk gadget that shows live Counter-Strike 2 stats (kills, deaths, 
 - Auth token is random per device (made on first boot, saved in Preferences as `token`; `authToken` in code). `GET /` on the device = setup page, `GET /config` = pre-filled .cfg download. The companion writes/updates the .cfg in CS2's folder automatically (finds Steam via registry + libraryfolders.vdf). The waiting screen turns the address amber when the IP differs from the last one CS2 reached (`goodip` pref). `gamestate_integration_deskstats.cfg` in the repo is only an example.
 - Match recap (`recap.ino`): shows on `map.phase == gameover` until the next match or a tap. Round-based: WIN/LOSS/TIE + score, K/D/A, K/D, HS%, MVPs, best round, aces. DM/arms race: points, K/D/A, K/D, HS%, best streak, headshots, time. HS counted by banking `round_killhs` when it drops.
 
-## Immediate next steps
-1. ~~Install the CH340 driver~~ done (COM5).
-2. ~~Compile and upload~~ done; screen works with `ILI9341_DRIVER`.
-3. ~~Wi-Fi + .cfg + match test~~ done 2026-10-31: device at `http://192.168.4.37:3000`, stats, kill/death flashes, flashbang screen, big view and menu all confirmed in real matches. Token still the default `change-me-123`.
-4. Tune touch calibration constants (`TOUCH_X_MIN` etc.) if menu taps land off.
-5. Measure the board with calipers (outline, screen position, mounting holes, back-side component height, USB port position) for the case.
+## Current status (2026-11-02)
+- **Working and in daily use:** firmware 1.10 on the board (`deskpec-2288.local`, currently 192.168.4.30), CS2 HUD + big view + recap + ACE/MVP/streak takeovers, app picker, Media app fed by the Windows companion (song, album art, controls), Settings (auto-switch, screen sleep, device address). Firmware updates go over Wi-Fi (see the OTA note above); USB only for recovery.
+- **Board powered from the monitor's USB port**, so it reboots when the monitor turns off. Handled: companion rediscovers it, CS2 config uses the `.local` name.
+- **Case:** front panel finalized with real measurements and exported (`case/stl/deskpec_front_panel.stl`, face-down, no supports). Test print ordered/printed for about $1.40; fit results pending (checklist: `case/PRINT_TEST.md`).
+- **Parts ordered/planned:** ALMOCN 2-pin USB-C sockets (B0CJQV9KP8, no CC resistors, so USB-A to C cable only) for the user's own unit; Lonely Binary 5.1k breakout boards (B0GTQH9XKP) recommended for units that are sold. User has calipers, a 30 W soldering iron and lead-free rosin-core solder.
+- **Project board:** https://github.com/users/blaisepalombo/projects/2 (issues in this repo). HLL (#8) shelved.
+
+## Next steps
+1. Front panel test-print fit check; adjust settings in `case/cs2_desk_stats_case.scad` from the results.
+2. When the USB-C sockets arrive: measure (flange, screw spacing, socket face) and replace the breakout cradle in the back shell with a screw-flange mount; export the back shell.
+3. Solder the socket's red/black wires to P1 VIN/GND (verify with a multimeter first), assemble, fabric-wrap.
+4. Test the new screens in real matches (issue #26).
+5. Business: pricing (#21, rough estimate ~$26/unit parts at Amazon prices, ~$17 bulk; suggested price $59-69), listing (#22), naming done (deskpec), open source decision (#24).
+6. Ideas on the board: low-HP pulse (#14), personal records (#12), phone settings page (#16), Fortnite post-match stats (not filed yet), War Thunder (#9).
 
 ## Working preferences
 - Show a preview (2x SVG of the 320x240 screen) of any visual change and get the user's OK before uploading.
