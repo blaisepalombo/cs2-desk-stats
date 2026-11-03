@@ -22,18 +22,19 @@ show_board = true;
 /* [Board: ESP32-2432S028R "Cheap Yellow Display"] */
 pcb_w      = 86.0;   // board length (published: 86)
 pcb_h      = 50.0;   // board height (published: 50)
-pcb_t      = 1.6;    // MEASURE board thickness
-hole_d     = 3.2;    // MEASURE mounting hole diameter
-hole_inset = 3.5;    // MEASURE hole centers from each board edge
-glass_w    = 69.6;   // MEASURE display glass width
-glass_h    = 50.0;   // MEASURE display glass height
-glass_x    = 6.0;    // MEASURE glass left edge from the board's left edge (USB is on the right)
-glass_y    = 0.0;    // MEASURE glass bottom edge from the board's bottom edge
-glass_t    = 4.2;    // MEASURE display stack height above the board front
+pcb_t      = 1.5;    // measured
+hole_d     = 3.0;    // measured
+hole_inset_x = 3.5;  // measured: hole centers from the left/right edges
+hole_inset_y = 4.0;  // measured: hole centers from the bottom/top edges
+glass_w    = 69.2;   // measured
+glass_h    = 50.0;   // measured
+glass_x    = 9.0;    // measured: glass left edge from the board's left edge (USB is on the right)
+glass_y    = 0.0;    // measured: glass reaches the bottom edge
+glass_t    = 3.5;    // measured: glass front above the board front
 active_w   = 57.6;   // visible picture width (2.8" panel spec)
 active_h   = 43.2;   // visible picture height (2.8" panel spec)
-active_x   = 3.6;    // MEASURE picture left edge from the glass left edge
-active_y   = 3.4;    // MEASURE picture bottom edge from the glass bottom edge
+active_x   = 2.3;    // measured: lit picture from the glass left edge
+active_y   = 2.4;    // measured: lit picture from the glass bottom edge
 back_clear = 6.0;    // MEASURE tallest part on the back of the board
 usb_y      = 25.0;   // MEASURE USB-C center from the board's bottom edge (right edge of board)
 
@@ -145,7 +146,7 @@ module front_panel() {
             cube([active_w + 2 * window_margin + 2 * skin, active_h + 2 * window_margin + 2 * skin, 0.02], center = true);
         }
       // screw pilots (screws come from behind, through the board)
-      for (hx = [hole_inset, pcb_w - hole_inset], hy = [hole_inset, pcb_h - hole_inset])
+      for (hx = [hole_inset_x, pcb_w - hole_inset_x], hy = [hole_inset_y, pcb_h - hole_inset_y])
         translate([bx + hx, by + hy, -face_t - 1]) cylinder(d = pilot_d, h = face_t - 0.8 + 1);
     }
     seam_groove();
@@ -214,7 +215,7 @@ module board() {
   front_frame() translate([0, 0, -face_t]) {
     color("gold") translate([bx, by, -pcb_t]) difference() {
       cube([pcb_w, pcb_h, pcb_t]);
-      for (hx = [hole_inset, pcb_w - hole_inset], hy = [hole_inset, pcb_h - hole_inset])
+      for (hx = [hole_inset_x, pcb_w - hole_inset_x], hy = [hole_inset_y, pcb_h - hole_inset_y])
         translate([hx, hy, -1]) cylinder(d = hole_d, h = 5);
     }
     color("black") translate([bx + glass_x, by + glass_y, 0]) cube([glass_w, glass_h, glass_t]);

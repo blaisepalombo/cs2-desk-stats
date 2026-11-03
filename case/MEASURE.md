@@ -6,26 +6,26 @@ Write each number next to its line and send them back; each one maps to a settin
 `cs2_desk_stats_case.scad`.
 
 ## The board
-1. **Board length** (left edge to right edge): ______  (`pcb_w`, expected about 86)
-2. **Board height** (bottom edge to top edge): ______  (`pcb_h`, expected about 50)
-3. **Board thickness** (just the yellow board, at an edge): ______  (`pcb_t`, about 1.6)
+1. **Board length** (left edge to right edge): __86____  (`pcb_w`, expected about 86)
+2. **Board height** (bottom edge to top edge): ___50___  (`pcb_h`, expected about 50)
+3. **Board thickness** (just the yellow board, at an edge): ___1.5___  (`pcb_t`, about 1.6)
 
 ## Mounting holes (the 4 holes in the corners)
-4. **Hole diameter:** ______  (`hole_d`)
-5. **From the left edge to the center of a left hole:** ______  (`hole_inset`)
+4. **Hole diameter:** ____3.0__  (`hole_d`)
+5. **From the left edge to the center of a left hole:** ___3.5___  (`hole_inset`)
    Tip: measure to the hole's near side, then add half the hole diameter.
-6. **From the bottom edge to the center of a bottom hole:** ______
-7. Are all four holes the same distance from their edges? yes / no (if no, measure each)
+6. **From the bottom edge to the center of a bottom hole:** ____4.0__
+7. Are all four holes the same distance from their edges? yes / no (if no, measure each) yes
 
 ## Screen
-8. **Glass width** (left to right edge of the glass): ______  (`glass_w`, about 69.6)
-9. **Glass height:** ______  (`glass_h`)
-10. **Board left edge to glass left edge:** ______  (`glass_x`)
-11. **Board bottom edge to glass bottom edge:** ______  (`glass_y`, 0 if the glass reaches the edge)
-12. **How far the glass front sticks out above the board front:** ______  (`glass_t`, about 4.2)
+8. **Glass width** (left to right edge of the glass): __69.2____  (`glass_w`, about 69.6)
+9. **Glass height:** __50____  (`glass_h`)
+10. **Board left edge to glass left edge:** ___9.0___  (`glass_x`)
+11. **Board bottom edge to glass bottom edge:** ___0___  (`glass_y`, 0 if the glass reaches the edge)
+12. **How far the glass front sticks out above the board front:** ___3.5___  (`glass_t`, about 4.2)
     Tip: lay the board screen-up and use the caliper's depth rod.
 13. **Picture area:** turn the display on and measure from the glass left edge to where the
-    picture starts: ______ (`active_x`), and from the glass bottom edge: ______ (`active_y`)
+    picture starts: ___2.3___ (`active_x`), and from the glass bottom edge: ___2.4___ (`active_y`)
 
 ## Back of the board
 14. **Tallest part on the back** (with the board face-down, how high the tallest part sticks up): ______  (`back_clear`)
