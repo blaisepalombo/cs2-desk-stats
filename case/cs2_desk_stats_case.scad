@@ -13,10 +13,10 @@
 // speaker-grille fabric; the seam groove takes the fabric edges.
 //
 // Board numbers marked MEASURE are estimates until measured (see MEASURE.md).
-// Export: part = "front" / "back", then F6 + Export STL.
+// Export: part = "front_print" (already lying face-down for printing) / "back", then F6 + Export STL.
 
 /* [What to show] */
-part = "assembly";   // [assembly, exploded, front, back, section]
+part = "assembly";   // [assembly, exploded, front, front_print, back, section, clash]
 show_board = true;
 
 /* [Board: ESP32-2432S028R "Cheap Yellow Display"] */
@@ -49,10 +49,15 @@ floor_t    = 4.0;    // floor of the back shell (holds the weights)
 depth      = 47;     // front to back, at the bottom
 skirt      = 8.0;    // how far the front panel wraps around the edges
 lip_h      = 6.0;    // inner lip that slides into the back shell
+lip_t      = 1.6;    // lip thickness (thin enough to clear parts on the back of the board)
 fit        = 0.25;   // print clearance between parts
 groove     = 1.0;    // seam groove depth for the fabric edges
 snap_r     = 0.7;    // snap bump radius
-pilot_d    = 2.4;    // screw pilot holes in the front panel (M2.5 self-tapping)
+pilot_d    = 2.3;    // screw pilot holes in the front panel (M2.5 x 5 mm self-tapping)
+pilot_stop = 0.8;    // pilots stop this far behind the front, so screw tips never show
+board_relief = 0.4;  // shallow recess for the board: it sits flat despite solder bumps
+corner_relief = 1.6; // round notches in inside corners (printed corners come out rounded)
+side_relief = 1.0;   // wall left beside the USB / P1 edge, where connectors sit
 
 /* [Weight and feet] */
 washer_d   = 25.4;   // 1" steel fender washers, in two pockets side by side
@@ -82,7 +87,7 @@ face_w  = 2 * (max(act_cx, pcb_w - act_cx) + bezel);
 face_h  = 2 * (max(act_cy, pcb_h - act_cy) + bezel + floor_room);
 board_x = face_w / 2 - act_cx;                 // board origin on the front, from the left edge
 board_y = face_h / 2 - act_cy;                 // ...and from the bottom edge
-face_t  = glass_t + skin;                      // front plate thickness
+face_t  = board_relief + glass_t + skin;       // front plate thickness
 width   = face_w;                              // the front panel spans the whole width
 slope   = face_h;                              // ...and the whole front
 
@@ -124,10 +129,17 @@ module front_panel() {
         intersection() { solid(wall); front_frame() translate([-200, -50, -skirt - 1]) cube([400, 300, skirt + 1 - face_t]); }
       }
       // inner lip that slides into the back shell (none along the bottom,
-      // where the back shell's thicker floor is)
+      // where the back shell's thicker floor is), joined to the skirt by a
+      // short band at the skirt's back edge so it prints as one piece
       intersection() {
-        difference() { solid(wall + fit); solid(2 * wall + fit); }
-        front_frame() translate([-200, -50, -skirt - lip_h]) cube([400, 300, lip_h]);
+        union() {
+          difference() { solid(wall + fit); solid(wall + fit + lip_t); }
+          intersection() {
+            difference() { solid(wall - 0.01); solid(wall + fit + lip_t); }
+            front_frame() translate([-200, -50, -skirt]) cube([400, 300, 1.2]);
+          }
+        }
+        front_frame() translate([-200, -50, -skirt - lip_h]) cube([400, 300, lip_h + 1.2]);
         translate([-200, -50, floor_t + fit]) cube([400, 300, 300]);
       }
       // snap bumps on the lip's left and right sides
@@ -137,8 +149,10 @@ module front_panel() {
     }
     // glass pocket from the back, picture window through the skin
     front_frame() {
-      translate([bx + glass_x - fit, by + glass_y - fit, -face_t - 1])
-        cube([glass_w + 2 * fit, glass_h + 2 * fit, glass_t + 1]);
+      pocket(bx + glass_x - fit, by + glass_y - fit, glass_w + 2 * fit, glass_h + 2 * fit,
+             -face_t - 1, board_relief + glass_t + 1);
+      // shallow recess the board sits in
+      pocket(bx - fit, by - fit, pcb_w + 2 * fit, pcb_h + 2 * fit, -face_t - 1, board_relief + 1);
       translate([bx + glass_x + active_x + active_w / 2, by + glass_y + active_y + active_h / 2, -skin - 0.01])
         hull() {
           cube([active_w + 2 * window_margin, active_h + 2 * window_margin, 0.02], center = true);
@@ -147,10 +161,27 @@ module front_panel() {
         }
       // screw pilots (screws come from behind, through the board)
       for (hx = [hole_inset_x, pcb_w - hole_inset_x], hy = [hole_inset_y, pcb_h - hole_inset_y])
-        translate([bx + hx, by + hy, -face_t - 1]) cylinder(d = pilot_d, h = face_t - 0.8 + 1);
+        translate([bx + hx, by + hy, -face_t - 1]) cylinder(d = pilot_d, h = face_t - pilot_stop + 1);
     }
     seam_groove();
+    connector_relief();
   }
+}
+
+// Rectangular pocket with round notches in its corners, so a sharp-cornered
+// part (glass, board) still seats fully even though printed corners are rounded
+module pocket(x, y, w, h, z, d) {
+  translate([x, y, z]) cube([w, h, d]);
+  for (cx = [x, x + w], cy = [y, y + h])
+    translate([cx, cy, z]) cylinder(d = corner_relief, h = d, $fn = 24);
+}
+
+// Thinner wall beside the board's right edge (USB ports and P1), behind the
+// front plate, in both parts, so a connector that pokes past the board edge fits
+module connector_relief() {
+  inset = wall + fit + lip_t + 0.6;   // reaches past the lip, so the lip stops short here too
+  front_frame() translate([width / 2 - inset, board_y + 6, -skirt - lip_h - 20])
+    cube([inset - side_relief, 36, skirt + lip_h + 20 - face_t]);
 }
 
 // ---------------- BACK SHELL ----------------
@@ -167,6 +198,7 @@ module back_shell() {
       front_frame() translate([sx * (width / 2 - wall), slope * sy, -skirt - lip_h / 2])
         rotate([90, 0, 0]) cylinder(r = snap_r + 0.15, h = 13, center = true);
     seam_groove();
+    connector_relief();
     // weight pocket in the floor
     for (x = [-1, 1])
       translate([x * (washer_d / 2 + 8), 23, floor_t - washer_t]) cylinder(d = washer_d + 0.6, h = washer_t + 1);
@@ -212,7 +244,7 @@ module seam_groove() {
 module board() {
   bx = -face_w / 2 + board_x;
   by = board_y;
-  front_frame() translate([0, 0, -face_t]) {
+  front_frame() translate([0, 0, -face_t + board_relief]) {
     color("gold") translate([bx, by, -pcb_t]) difference() {
       cube([pcb_w, pcb_h, pcb_t]);
       for (hx = [hole_inset_x, pcb_w - hole_inset_x], hy = [hole_inset_y, pcb_h - hole_inset_y])
@@ -230,7 +262,14 @@ module board() {
 module half() { intersection() { children(); translate([-200, -50, -10]) cube([200, 200, 200]); } }
 
 // ---------------- output ----------------
-if (part == "front") {
+if (part == "clash") {
+  // fit check: anything here is where a part would collide with the board
+  intersection() { front_panel(); board(); }
+  intersection() { back_shell(); board(); }
+} else if (part == "front_print") {
+  // print orientation: front face flat on the bed, facing down
+  rotate([180, 0, 0]) rotate([-90, 0, 0]) rotate([tilt, 0, 0]) front_panel();
+} else if (part == "front") {
   front_panel();
 } else if (part == "back") {
   back_shell();
