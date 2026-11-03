@@ -35,8 +35,8 @@ active_w   = 57.6;   // visible picture width (2.8" panel spec)
 active_h   = 43.2;   // visible picture height (2.8" panel spec)
 active_x   = 2.3;    // measured: lit picture from the glass left edge
 active_y   = 2.4;    // measured: lit picture from the glass bottom edge
-back_clear = 6.0;    // MEASURE tallest part on the back of the board
-usb_y      = 25.0;   // MEASURE USB-C center from the board's bottom edge (right edge of board)
+back_clear = 4.3;    // measured: tallest part on the back of the board
+usb_y      = 22.5;   // measured: USB-C center from the board's bottom edge (right edge of board)
 
 /* [Case] */
 tilt       = 15;     // screen leans back this many degrees

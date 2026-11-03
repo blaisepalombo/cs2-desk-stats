@@ -28,10 +28,10 @@ Write each number next to its line and send them back; each one maps to a settin
     picture starts: ___2.3___ (`active_x`), and from the glass bottom edge: ___2.4___ (`active_y`)
 
 ## Back of the board
-14. **Tallest part on the back** (with the board face-down, how high the tallest part sticks up): ______  (`back_clear`)
+14. **Tallest part on the back** (with the board face-down, how high the tallest part sticks up): ____4.3__  (`back_clear`)
     Usually the white connectors or the USB port.
-15. **USB-C port:** board bottom edge to the center of the port: ______  (`usb_y`)
-16. **Anything that needs to stay reachable?** Reset / BOOT buttons, SD card slot. Note which edge they're on: ______
+15. **USB-C port:** board bottom edge to the center of the port: ___22.5___  (`usb_y`)
+16. **Anything that needs to stay reachable?** Reset / BOOT buttons, SD card slot. Note which edge they're on: __upper side, on the left of board if facing screen____
 
 ## Power (the case's USB-C port)
 17. ~~Power connector~~ found: **P1** (VIN, TX, RX, GND) is on the right edge below the USB-C port. Nothing to measure.
