@@ -407,7 +407,9 @@ public sealed class DashboardForm : Form
 
     sealed class DashboardSection : Panel
     {
-        readonly TableLayoutPanel rows;
+        const int RowHeight = 54;
+        readonly Panel rows;
+        int rowCount;
 
         public DashboardSection(string title)
         {
@@ -417,7 +419,11 @@ public sealed class DashboardForm : Form
             var heading = MakeLabel(title, 9F, Green, FontStyle.Bold);
             heading.Dock = DockStyle.Top; heading.Height = 25;
             var line = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = GreenLine };
-            rows = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 0, BackColor = Black };
+            rows = new Panel { Dock = DockStyle.Fill, BackColor = Black };
+            rows.Resize += (_, _) =>
+            {
+                foreach (Control row in rows.Controls) row.Width = rows.ClientSize.Width;
+            };
             Controls.Add(rows); Controls.Add(line); Controls.Add(heading);
         }
 
@@ -426,22 +432,40 @@ public sealed class DashboardForm : Form
 
         public void AddRow(Label name, Label note, Control control)
         {
-            var row = new TableLayoutPanel
+            var row = new Panel
             {
-                Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Black,
-                Margin = new Padding(0), Padding = new Padding(0, 7, 0, 5),
+                BackColor = Black,
+                Location = new Point(0, rowCount * RowHeight),
+                Size = new Size(rows.ClientSize.Width, RowHeight),
+                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
             };
-            row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            var copy = new Panel { Dock = DockStyle.Fill, BackColor = Black };
-            name.Dock = DockStyle.Top; name.Height = 23;
-            note.Dock = DockStyle.Top; note.Height = 20;
-            copy.Controls.Add(note); copy.Controls.Add(name);
-            control.Anchor = AnchorStyles.Right;
-            row.Controls.Add(copy, 0, 0); row.Controls.Add(control, 1, 0);
-            rows.RowCount++;
-            rows.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
-            rows.Controls.Add(row, 0, rows.RowCount - 1);
+            name.AutoSize = false;
+            name.Location = new Point(4, 7);
+            name.Height = 23;
+            name.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            note.AutoSize = false;
+            note.Location = new Point(4, 29);
+            note.Height = 20;
+            note.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            control.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+
+            void PositionRow()
+            {
+                control.Location = new Point(Math.Max(0, row.ClientSize.Width - control.Width),
+                    Math.Max(0, (RowHeight - control.Height) / 2));
+                int copyWidth = Math.Max(0, control.Left - 16);
+                name.Width = copyWidth;
+                note.Width = copyWidth;
+            }
+
+            row.Resize += (_, _) => PositionRow();
+            control.SizeChanged += (_, _) => PositionRow();
+            row.Controls.Add(name);
+            row.Controls.Add(note);
+            row.Controls.Add(control);
+            rows.Controls.Add(row);
+            rowCount++;
+            PositionRow();
         }
     }
 
@@ -560,7 +584,6 @@ public sealed class DashboardForm : Form
                 item.Click += (_, _) => SelectedValue = choice;
                 menu.Items.Add(item);
             }
-            menu.Closed += (_, _) => menu.Dispose();
             menu.Show(this, new Point(0, Height));
         }
 
