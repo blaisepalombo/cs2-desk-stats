@@ -164,8 +164,8 @@ public sealed class DashboardForm : Form
         };
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 55));
-        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 45));
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 64));
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 36));
 
         var display = new DashboardSection("DISPLAY BEHAVIOR");
         display.AddRow("Auto-switch", "Open the current game or media app automatically.", autoSwitch);
@@ -429,7 +429,7 @@ public sealed class DashboardForm : Form
             var row = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Black,
-                Margin = new Padding(0), Padding = new Padding(0, 8, 0, 5),
+                Margin = new Padding(0), Padding = new Padding(0, 7, 0, 5),
             };
             row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -440,7 +440,7 @@ public sealed class DashboardForm : Form
             control.Anchor = AnchorStyles.Right;
             row.Controls.Add(copy, 0, 0); row.Controls.Add(control, 1, 0);
             rows.RowCount++;
-            rows.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            rows.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
             rows.Controls.Add(row, 0, rows.RowCount - 1);
         }
     }
