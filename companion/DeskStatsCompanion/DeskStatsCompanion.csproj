@@ -13,7 +13,7 @@
     <Product>deskpec</Product>
     <Description>Windows companion for the deskpec desk display</Description>
     <Company>deskpec</Company>
-    <Version>0.3.3</Version>
+    <Version>0.3.4</Version>
     <ApplicationIcon>deskpec.ico</ApplicationIcon>
   </PropertyGroup>
 

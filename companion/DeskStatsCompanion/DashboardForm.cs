@@ -21,10 +21,13 @@ public sealed class DashboardForm : Form
     readonly Label displayValue = ValueLabel();
     readonly Label cs2Value = ValueLabel();
     readonly Label mediaValue = ValueLabel();
+    readonly Label mediaTitleValue = MakeLabel("", 8.5F, GreenText, FontStyle.Bold);
+    readonly Label mediaDetailValue = MakeLabel("", 7.2F, GreenDim);
     readonly Label homeValue = ValueLabel();
     readonly Label footerStatus = MakeLabel("● SYSTEM CHECK", 9F, Green, FontStyle.Regular);
     readonly Label deviceName = MakeLabel("SEARCHING...", 10F, GreenText);
     readonly Label deviceDetail = MakeLabel("Waiting for the display", 8.5F, GreenDim);
+    readonly Annunciator mediaLamp = new("MEDIA", amber: true);
     readonly DashboardToggle autoSwitch = new();
     readonly DashboardToggle weatherToggle = new();
     readonly DashboardToggle startupToggle = new();
@@ -126,7 +129,7 @@ public sealed class DashboardForm : Form
         lamps.Controls.Add(new Annunciator("LINK"));
         lamps.Controls.Add(new Annunciator("GSI"));
         lamps.Controls.Add(new Annunciator("PC"));
-        lamps.Controls.Add(new Annunciator("MEDIA", amber: true));
+        lamps.Controls.Add(mediaLamp);
         panel.Controls.Add(lamps);
         panel.Resize += (_, _) => lamps.Left = panel.ClientSize.Width - lamps.Width;
         return panel;
@@ -147,7 +150,7 @@ public sealed class DashboardForm : Form
         frame.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         frame.Controls.Add(StatusCell("DISPLAY", displayValue), 0, 0);
         frame.Controls.Add(StatusCell("COUNTER-STRIKE 2", cs2Value), 1, 0);
-        frame.Controls.Add(StatusCell("MEDIA", mediaValue), 2, 0);
+        frame.Controls.Add(MediaStatusCell(), 2, 0);
         frame.Controls.Add(StatusCell("HOME", homeValue), 3, 0);
         return frame;
     }
@@ -212,6 +215,29 @@ public sealed class DashboardForm : Form
         return panel;
     }
 
+    Panel MediaStatusCell()
+    {
+        var panel = new Panel { Dock = DockStyle.Fill, BackColor = BlackRaised, Margin = new Padding(0, 0, 1, 0) };
+        var heading = MakeLabel("MEDIA", 8F, Green, FontStyle.Bold);
+        heading.Location = new Point(17, 12); heading.AutoSize = true;
+        ConfigureMediaLine(mediaValue, 17, 31, 22);
+        ConfigureMediaLine(mediaTitleValue, 17, 50, 20);
+        ConfigureMediaLine(mediaDetailValue, 17, 67, 17);
+        panel.Controls.Add(heading);
+        panel.Controls.Add(mediaValue);
+        panel.Controls.Add(mediaTitleValue);
+        panel.Controls.Add(mediaDetailValue);
+        return panel;
+    }
+
+    static void ConfigureMediaLine(Label label, int x, int y, int height)
+    {
+        label.Location = new Point(x, y);
+        label.Size = new Size(190, height);
+        label.AutoEllipsis = true;
+        label.Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top;
+    }
+
     static Label ValueLabel() => MakeLabel("● WAITING", 10F, GreenText, FontStyle.Bold);
 
     static Label MakeLabel(string text, float size, Color color, FontStyle style = FontStyle.Regular) => new()
@@ -246,8 +272,16 @@ public sealed class DashboardForm : Form
                 _ => "CHECKING",
             };
             SetStatus(cs2Value, cs2, cs2 is "READY" ? Green : Amber);
-            string media = DashboardMediaStatus(bridge.NowPlaying);
-            SetStatus(mediaValue, media, media == "NOTHING PLAYING" ? Amber : Green);
+            bool hasMedia = bridge.MediaTitle.Length > 0;
+            SetStatus(mediaValue, hasMedia ? (bridge.MediaPlaying ? "PLAYING" : "PAUSED") : "NOTHING PLAYING",
+                hasMedia ? Green : Amber);
+            mediaTitleValue.Text = hasMedia ? bridge.MediaTitle.ToUpperInvariant() : "";
+            mediaTitleValue.ForeColor = GreenText;
+            mediaDetailValue.Text = hasMedia
+                ? string.Join(" · ", new[] { bridge.MediaArtist, bridge.MediaAlbum }.Where(part => part.Length > 0)).ToUpperInvariant()
+                : "";
+            mediaDetailValue.ForeColor = GreenDim;
+            mediaLamp.SetAmber(!hasMedia);
             string home = !bridge.Weather.HasLocation ? "CLOCK ONLY"
                 : bridge.Weather.Enabled ? "WEATHER ON" : "WEATHER OFF";
             SetStatus(homeValue, home, bridge.Weather.Enabled ? Green : Amber);
@@ -279,17 +313,6 @@ public sealed class DashboardForm : Form
     {
         label.Text = "■ " + text;
         label.ForeColor = color;
-    }
-
-    static string DashboardMediaStatus(string nowPlaying)
-    {
-        if (nowPlaying == "Nothing playing") return "NOTHING PLAYING";
-        bool paused = nowPlaying.StartsWith("Paused:", StringComparison.OrdinalIgnoreCase);
-        int colon = nowPlaying.IndexOf(':');
-        string details = colon >= 0 ? nowPlaying[(colon + 1)..].Trim() : nowPlaying;
-        int separator = details.IndexOf(" - ", StringComparison.Ordinal);
-        string artist = separator > 0 ? details[..separator] : details;
-        return $"{(paused ? "PAUSED" : "PLAYING")} · {Shorten(artist.ToUpperInvariant(), 14)}";
     }
 
     static void DrawPhosphorBorder(Graphics graphics, Color color, int width, int height)
@@ -622,10 +645,15 @@ public sealed class DashboardForm : Form
             Size = new Size(54, 27);
             TextAlign = ContentAlignment.MiddleCenter;
             Font = new Font("Cascadia Mono", 8F, FontStyle.Bold);
-            ForeColor = amber ? Amber : Green;
-            BackColor = amber ? Color.FromArgb(22, 11, 0) : Color.FromArgb(2, 18, 6);
             BorderStyle = BorderStyle.FixedSingle;
             Margin = new Padding(3);
+            SetAmber(amber);
+        }
+
+        public void SetAmber(bool amber)
+        {
+            ForeColor = amber ? Amber : Green;
+            BackColor = amber ? Color.FromArgb(22, 11, 0) : Color.FromArgb(2, 18, 6);
         }
     }
 }

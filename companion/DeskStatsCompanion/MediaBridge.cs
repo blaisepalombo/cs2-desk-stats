@@ -45,6 +45,10 @@ public sealed class MediaBridge
     public Cs2Config.Result? Cs2Status { get; private set; }
     public WeatherService Weather { get; } = new();
     public string NowPlaying { get; private set; } = "Nothing playing";
+    public string MediaTitle { get; private set; } = "";
+    public string MediaArtist { get; private set; } = "";
+    public string MediaAlbum { get; private set; } = "";
+    public bool MediaPlaying { get; private set; }
     public event Action? StatusChanged;
     public event Action? RestartCs2Needed;   // config changed while CS2 was running
 
@@ -282,7 +286,14 @@ public sealed class MediaBridge
             throw new HttpRequestException($"/media answered {(int)res.StatusCode}: {await res.Content.ReadAsStringAsync(ct)}");
 
         string status = title.Length == 0 ? "Nothing playing" : $"{(playing ? "Playing" : "Paused")}: {artist} - {title}";
-        if (status != NowPlaying) { NowPlaying = status; StatusChanged?.Invoke(); }
+        bool mediaChanged = status != NowPlaying || title != MediaTitle || artist != MediaArtist ||
+                            album != MediaAlbum || playing != MediaPlaying;
+        NowPlaying = status;
+        MediaTitle = title;
+        MediaArtist = artist;
+        MediaAlbum = album;
+        MediaPlaying = playing;
+        if (mediaChanged) StatusChanged?.Invoke();
 
         // Album art: check the cover when the song info changes, and keep checking for
         // the first seconds of a song, since browsers swap their icon for the real cover
