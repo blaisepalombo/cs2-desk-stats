@@ -52,13 +52,14 @@
 #include "weather_icons.h"
 
 // ------------------------- Settings -------------------------
-const char*    FW_VERSION      = "1.16";           // shown on /status
+const char*    FW_VERSION      = "1.17";           // shown on /status
 const char*    SETUP_AP_NAME   = "deskpec-setup"; // Wi-Fi network the device makes on first boot
 String         authToken;                         // per-device key made on first boot (setup.ino); must match the .cfg
 const uint16_t GSI_PORT        = 3000;            // must match the .cfg file
 const bool     INVERT_DISPLAY  = false;           // set true if colors look inverted (some USB-C CYDs)
 const uint32_t STALE_MS        = 30000;           // no data for this long -> "waiting" screen
 const uint32_t RETURN_AFTER_MS = 60000;           // auto-switch goes back this long after a match ends
+const uint32_t MEDIA_RETURN_MS = 15000;           // keep Media open through brief pauses / track changes
 const uint32_t MEDIA_STALE_MS  = 10000;           // companion counts as gone after this long
 const uint32_t PC_SLEEP_MS     = 60000;           // no companion heartbeat -> display off
 const uint32_t PC_BOOT_GRACE_MS = 90000;          // let Windows and the companion start after boot
@@ -191,11 +192,13 @@ String goodIp = "";           // address CS2 last reached us on (setup.ino)
 Preferences prefs;
 App      app = APP_HOME;
 Screen   screen = SCR_APP;
-bool     autoSwitch = false;   // open the game's app when a match starts, go back afterwards
+bool     autoSwitch = false;   // follow an active game or playing media, then go back afterwards
 int      sleepMinutes = 5;     // 0 = never
 bool     idleScreenOff = false; // false = return Home, true = turn the display off
 App      returnApp = APP_HOME; // where auto-switch goes back to
 bool     autoSwitched = false;
+bool     wasMediaActive = false;
+uint32_t mediaInactiveSince = 0;
 bool     companionSeen = false; // once true, loss of its heartbeat means the PC slept or shut down
 uint32_t lastActivity = 0;     // last touch, match packet or playing music (drives auto-sleep)
 int prevKills = -1, prevDeaths = -1, prevRoundKills = 0, prevMvps = -1;
@@ -1183,15 +1186,21 @@ void loop() {
   handleDiscovery();
   uint32_t now = millis();
 
+  bool gameActive = !isStale();
+  bool mediaActive = mediaConnected() && media.playing && media.title.length();
+  if (mediaActive) mediaInactiveSince = 0;
+  else if (wasMediaActive) mediaInactiveSince = now;
+  wasMediaActive = mediaActive;
+
   // Something worth keeping the current app open: a live match, or playing media.
-  bool busy = (app == APP_CS2 && !isStale()) || (app == APP_MEDIA && mediaConnected() && media.playing);
+  bool busy = (app == APP_CS2 && gameActive) || (app == APP_MEDIA && mediaActive);
   if (busy) lastActivity = now;
 
-  // ---- Auto-switch: into the game when a match starts, back afterwards ----
+  // ---- Auto-switch: game first, otherwise playing media, then back afterwards ----
   if (matchStarted) {
     matchStarted = false;
     if (autoSwitch && app != APP_CS2) {
-      returnApp = app;
+      if (!autoSwitched) returnApp = app;
       autoSwitched = true;
       app = APP_CS2;
       screen = SCR_APP;
@@ -1201,9 +1210,30 @@ void loop() {
   } else if (power == ASLEEP_AUTO && busy) {
     wakeScreen();                              // auto-off ends as soon as there's something to show
   }
-  if (autoSwitched && isStale() && now - lastMatchPacket > RETURN_AFTER_MS) {
-    app = returnApp;                           // a minute without a match: back to what you had
+  if (autoSwitched && app == APP_CS2 && isStale() && now - lastMatchPacket > RETURN_AFTER_MS) {
+    if (autoSwitch && mediaActive) {
+      app = APP_MEDIA;                         // match ended while music is playing
+    } else {
+      app = returnApp;                         // a minute without a match: back to what you had
+      autoSwitched = false;
+    }
+    screen = SCR_APP;
+    dirty = true;
+  }
+  bool gameReturnPending = autoSwitched && app == APP_CS2;
+  if (autoSwitch && !gameActive && !gameReturnPending && mediaActive && app != APP_MEDIA) {
+    if (!autoSwitched) returnApp = app;
+    autoSwitched = true;
+    app = APP_MEDIA;
+    screen = SCR_APP;
+    dirty = true;
+    if (power != AWAKE) wakeScreen();
+  }
+  if (autoSwitched && app == APP_MEDIA && !mediaActive && mediaInactiveSince &&
+      now - mediaInactiveSince > MEDIA_RETURN_MS) {
+    app = returnApp;
     autoSwitched = false;
+    screen = SCR_APP;
     dirty = true;
   }
 
