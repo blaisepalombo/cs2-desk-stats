@@ -101,6 +101,17 @@ public sealed class TrayContext : ApplicationContext
         tray.Text = Shorten(d == null ? "deskpec: looking for the display" : $"deskpec: {bridge.NowPlaying}", 63);
     }
 
+    public void ShowFromLaunch()
+    {
+        ui.Post(_ =>
+        {
+            if (menu.IsDisposed) return;
+            Log.Write("Start menu launch opened the tray menu");
+            UpdateStatus();
+            menu.Show(Cursor.Position);
+        }, null);
+    }
+
     void UpdateMenuChecks()
     {
         setupWeatherItem.Text = bridge.Weather.HasLocation ? "Weather location" : "Set up weather using my location...";
