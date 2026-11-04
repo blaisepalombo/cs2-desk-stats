@@ -28,7 +28,8 @@ public sealed class DashboardForm : Form
     readonly DashboardToggle autoSwitch = new();
     readonly DashboardToggle weatherToggle = new();
     readonly DashboardToggle startupToggle = new();
-    readonly ComboBox sleepChoice = new();
+    readonly DashboardChoice idleActionChoice = new();
+    readonly DashboardChoice sleepChoice = new();
     readonly PhosphorButton locationButton = new("UPDATE");
     readonly PhosphorButton reconnectButton = new("RECONNECT");
     readonly PhosphorButton deviceSetupButton = new("OPEN DEVICE SETUP", primary: true);
@@ -43,7 +44,8 @@ public sealed class DashboardForm : Form
         Text = "deskpec";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         ClientSize = new Size(1000, 675);
-        MinimumSize = new Size(860, 620);
+        FormBorderStyle = FormBorderStyle.FixedSingle;
+        MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Black;
         ForeColor = GreenText;
@@ -60,7 +62,7 @@ public sealed class DashboardForm : Form
         };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 112));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 116));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 96));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 56));
         Controls.Add(root);
@@ -70,16 +72,14 @@ public sealed class DashboardForm : Form
         root.Controls.Add(BuildSettingsGrid(), 0, 2);
         root.Controls.Add(BuildFooter(), 0, 3);
 
-        sleepChoice.Items.AddRange(["2 minutes", "5 minutes", "10 minutes", "30 minutes", "Never"]);
-        sleepChoice.DropDownStyle = ComboBoxStyle.DropDownList;
-        sleepChoice.FlatStyle = FlatStyle.Flat;
-        sleepChoice.BackColor = Black;
-        sleepChoice.ForeColor = GreenText;
-        sleepChoice.Font = Mono10;
-        sleepChoice.Width = 118;
+        idleActionChoice.SetChoices(["Show Home", "Turn screen off"]);
+        idleActionChoice.Size = new Size(148, 34);
+        sleepChoice.SetChoices(["2 minutes", "5 minutes", "10 minutes", "30 minutes", "Never"]);
+        sleepChoice.Size = new Size(122, 34);
 
         autoSwitch.CheckedChanged += async (_, _) => await ApplyDeviceSettingsAsync();
-        sleepChoice.SelectedIndexChanged += async (_, _) => await ApplyDeviceSettingsAsync();
+        idleActionChoice.SelectedValueChanged += async (_, _) => await ApplyDeviceSettingsAsync();
+        sleepChoice.SelectedValueChanged += async (_, _) => await ApplyDeviceSettingsAsync();
         weatherToggle.CheckedChanged += async (_, _) => await ToggleWeatherAsync();
         startupToggle.CheckedChanged += (_, _) =>
         {
@@ -140,19 +140,15 @@ public sealed class DashboardForm : Form
             BackColor = GreenLine,
             Padding = new Padding(1),
             ColumnCount = 4,
-            RowCount = 2,
+            RowCount = 1,
             Margin = new Padding(0, 0, 0, 8),
         };
         for (int i = 0; i < 4; i++) frame.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25));
         frame.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        frame.RowStyles.Add(new RowStyle(SizeType.Absolute, 21));
         frame.Controls.Add(StatusCell("DISPLAY", displayValue), 0, 0);
         frame.Controls.Add(StatusCell("COUNTER-STRIKE 2", cs2Value), 1, 0);
         frame.Controls.Add(StatusCell("MEDIA", mediaValue), 2, 0);
         frame.Controls.Add(StatusCell("HOME", homeValue), 3, 0);
-        var meter = new SegmentBar { Dock = DockStyle.Fill, Margin = new Padding(16, 1, 16, 9) };
-        frame.Controls.Add(meter, 0, 1);
-        frame.SetColumnSpan(meter, 4);
         return frame;
     }
 
@@ -173,7 +169,8 @@ public sealed class DashboardForm : Form
 
         var display = new DashboardSection("DISPLAY BEHAVIOR");
         display.AddRow("Auto-switch", "Open the current game or media app automatically.", autoSwitch);
-        display.AddRow("Screen sleep", "Return Home after inactivity.", sleepChoice);
+        display.AddRow("Idle action", "What happens when nothing is active.", idleActionChoice);
+        display.AddRow("Idle after", "Wait this long before the idle action.", sleepChoice);
         grid.Controls.Add(display, 0, 0);
 
         var home = new DashboardSection("HOME & WEATHER");
@@ -249,19 +246,22 @@ public sealed class DashboardForm : Form
                 _ => "CHECKING",
             };
             SetStatus(cs2Value, cs2, cs2 is "READY" ? Green : Amber);
-            string media = bridge.NowPlaying == "Nothing playing" ? "NOTHING PLAYING" : bridge.NowPlaying;
-            SetStatus(mediaValue, Shorten(media, 29), media == "NOTHING PLAYING" ? Amber : Green);
+            string media = DashboardMediaStatus(bridge.NowPlaying);
+            SetStatus(mediaValue, media, media == "NOTHING PLAYING" ? Amber : Green);
             string home = !bridge.Weather.HasLocation ? "CLOCK ONLY"
                 : bridge.Weather.Enabled ? "WEATHER ON" : "WEATHER OFF";
             SetStatus(homeValue, home, bridge.Weather.Enabled ? Green : Amber);
 
             autoSwitch.Enabled = status != null;
+            idleActionChoice.Enabled = status != null;
             sleepChoice.Enabled = status != null;
             if (status != null)
             {
                 autoSwitch.Checked = status.AutoSwitch;
-                sleepChoice.SelectedItem = status.SleepMinutes == 0 ? "Never" : $"{status.SleepMinutes} minutes";
+                idleActionChoice.SelectedValue = status.IdleAction == "off" ? "Turn screen off" : "Show Home";
+                sleepChoice.SelectedValue = status.SleepMinutes == 0 ? "Never" : $"{status.SleepMinutes} minutes";
             }
+            idleActionChoice.Enabled = status != null && sleepChoice.SelectedValue != "Never";
             weatherToggle.Checked = bridge.Weather.Enabled;
             startupToggle.Checked = StartupManager.IsEnabled();
             locationButton.Text = bridge.Weather.HasLocation ? "UPDATE" : "SET UP";
@@ -281,6 +281,27 @@ public sealed class DashboardForm : Form
         label.ForeColor = color;
     }
 
+    static string DashboardMediaStatus(string nowPlaying)
+    {
+        if (nowPlaying == "Nothing playing") return "NOTHING PLAYING";
+        bool paused = nowPlaying.StartsWith("Paused:", StringComparison.OrdinalIgnoreCase);
+        int colon = nowPlaying.IndexOf(':');
+        string details = colon >= 0 ? nowPlaying[(colon + 1)..].Trim() : nowPlaying;
+        int separator = details.IndexOf(" - ", StringComparison.Ordinal);
+        string artist = separator > 0 ? details[..separator] : details;
+        return $"{(paused ? "PAUSED" : "PLAYING")} · {Shorten(artist.ToUpperInvariant(), 14)}";
+    }
+
+    static void DrawPhosphorBorder(Graphics graphics, Color color, int width, int height)
+    {
+        if (width < 2 || height < 2) return;
+        using var brush = new SolidBrush(color);
+        graphics.FillRectangle(brush, 0, 0, width, 1);
+        graphics.FillRectangle(brush, 0, height - 1, width, 1);
+        graphics.FillRectangle(brush, 0, 0, 1, height);
+        graphics.FillRectangle(brush, width - 1, 0, 1, height);
+    }
+
     async Task RefreshDeviceAsync()
     {
         if (refreshing || bridge.Device == null) return;
@@ -292,9 +313,11 @@ public sealed class DashboardForm : Form
     async Task ApplyDeviceSettingsAsync()
     {
         if (suppressChanges || bridge.DeviceStatus == null) return;
-        int sleep = sleepChoice.SelectedItem?.ToString() == "Never" ? 0
-            : int.TryParse(sleepChoice.SelectedItem?.ToString()?.Split(' ')[0], out int value) ? value : 5;
-        bool ok = await bridge.SetDeviceSettingsAsync(autoSwitch.Checked, sleep, CancellationToken.None);
+        int sleep = sleepChoice.SelectedValue == "Never" ? 0
+            : int.TryParse(sleepChoice.SelectedValue?.Split(' ')[0], out int value) ? value : 5;
+        string idleAction = idleActionChoice.SelectedValue == "Turn screen off" ? "off" : "home";
+        idleActionChoice.Enabled = sleep != 0;
+        bool ok = await bridge.SetDeviceSettingsAsync(autoSwitch.Checked, sleep, idleAction, CancellationToken.None);
         if (!ok)
         {
             footerStatus.Text = "● COULD NOT UPDATE DISPLAY";
@@ -438,10 +461,9 @@ public sealed class DashboardForm : Form
         protected override void OnPaint(PaintEventArgs e)
         {
             e.Graphics.SmoothingMode = SmoothingMode.None;
-            using var border = new Pen(Checked ? Green : GreenLine);
             using var background = new SolidBrush(BlackRaised);
             e.Graphics.FillRectangle(background, ClientRectangle);
-            e.Graphics.DrawRectangle(border, 0, 0, Width - 1, Height - 1);
+            DrawPhosphorBorder(e.Graphics, Checked ? Green : GreenLine, Width, Height);
             var thumb = Checked ? new Rectangle(23, 4, 16, 17) : new Rectangle(4, 4, 16, 17);
             using var brush = new SolidBrush(Checked ? Green : GreenDim);
             e.Graphics.FillRectangle(brush, thumb);
@@ -450,11 +472,14 @@ public sealed class DashboardForm : Form
 
     sealed class PhosphorButton : Button
     {
+        readonly bool primary;
+
         public PhosphorButton(string text, bool primary = false)
         {
+            this.primary = primary;
             Text = text;
-            AutoSize = true;
-            MinimumSize = new Size(74, 34);
+            AutoSize = false;
+            Size = new Size(96, 32);
             Padding = new Padding(8, 2, 8, 2);
             FlatStyle = FlatStyle.Flat;
             FlatAppearance.BorderColor = GreenLine;
@@ -465,7 +490,104 @@ public sealed class DashboardForm : Form
             ForeColor = primary ? Black : GreenText;
             Font = Mono10;
             UseVisualStyleBackColor = false;
+            UseMnemonic = false;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
         }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Color fill = !Enabled ? Color.FromArgb(4, 14, 6) : primary ? Green : Black;
+            Color ink = !Enabled ? GreenDim : primary ? Black : GreenText;
+            Color edge = !Enabled ? GreenDim : primary ? Green : GreenLine;
+            using var background = new SolidBrush(fill);
+            using var textBrush = new SolidBrush(ink);
+            e.Graphics.FillRectangle(background, ClientRectangle);
+            DrawPhosphorBorder(e.Graphics, edge, Width, Height);
+            var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+            e.Graphics.DrawString(Text, Font, textBrush, ClientRectangle, format);
+        }
+    }
+
+    sealed class DashboardChoice : Control
+    {
+        readonly List<string> choices = [];
+        string? selectedValue;
+
+        public event EventHandler? SelectedValueChanged;
+        public string? SelectedValue
+        {
+            get => selectedValue;
+            set
+            {
+                if (selectedValue == value) return;
+                selectedValue = value;
+                Invalidate();
+                SelectedValueChanged?.Invoke(this, EventArgs.Empty);
+            }
+        }
+
+        public DashboardChoice()
+        {
+            Font = Mono10;
+            BackColor = Black;
+            ForeColor = GreenText;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        }
+
+        public void SetChoices(IEnumerable<string> values)
+        {
+            choices.Clear();
+            choices.AddRange(values);
+            if (selectedValue == null && choices.Count > 0) selectedValue = choices[0];
+            Invalidate();
+        }
+
+        protected override void OnClick(EventArgs e)
+        {
+            base.OnClick(e);
+            if (!Enabled) return;
+            var menu = new ContextMenuStrip
+            {
+                BackColor = Black,
+                ForeColor = GreenText,
+                ShowImageMargin = false,
+                Font = Mono10,
+                Renderer = new ToolStripProfessionalRenderer(new DashboardColorTable()),
+            };
+            foreach (string choice in choices)
+            {
+                var item = new ToolStripMenuItem(choice) { BackColor = Black, ForeColor = GreenText };
+                item.Click += (_, _) => SelectedValue = choice;
+                menu.Items.Add(item);
+            }
+            menu.Closed += (_, _) => menu.Dispose();
+            menu.Show(this, new Point(0, Height));
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Color ink = Enabled ? GreenText : GreenDim;
+            Color edge = Enabled ? GreenLine : Color.FromArgb(12, 62, 24);
+            using var background = new SolidBrush(Black);
+            using var textBrush = new SolidBrush(ink);
+            e.Graphics.FillRectangle(background, ClientRectangle);
+            DrawPhosphorBorder(e.Graphics, edge, Width, Height);
+            e.Graphics.DrawString(selectedValue ?? "", Font, textBrush, new Rectangle(10, 0, Width - 32, Height),
+                new StringFormat { LineAlignment = StringAlignment.Center });
+            Point[] arrow = [new(Width - 20, Height / 2 - 2), new(Width - 10, Height / 2 - 2), new(Width - 15, Height / 2 + 4)];
+            e.Graphics.FillPolygon(textBrush, arrow);
+        }
+    }
+
+    sealed class DashboardColorTable : ProfessionalColorTable
+    {
+        public override Color ToolStripDropDownBackground => Black;
+        public override Color ImageMarginGradientBegin => Black;
+        public override Color ImageMarginGradientMiddle => Black;
+        public override Color ImageMarginGradientEnd => Black;
+        public override Color MenuItemSelected => Color.FromArgb(4, 40, 10);
+        public override Color MenuItemBorder => GreenLine;
+        public override Color MenuBorder => GreenLine;
     }
 
     sealed class Annunciator : Label
@@ -481,20 +603,6 @@ public sealed class DashboardForm : Form
             BackColor = amber ? Color.FromArgb(22, 11, 0) : Color.FromArgb(2, 18, 6);
             BorderStyle = BorderStyle.FixedSingle;
             Margin = new Padding(3);
-        }
-    }
-
-    sealed class SegmentBar : Control
-    {
-        public SegmentBar() => SetStyle(ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            e.Graphics.Clear(BlackRaised);
-            const int gap = 4;
-            int count = Math.Max(1, Width / 20);
-            int width = Math.Max(4, (Width - gap * (count - 1)) / count);
-            using var brush = new SolidBrush(Color.FromArgb(36, 225, 69));
-            for (int i = 0; i < count; i++) e.Graphics.FillRectangle(brush, i * (width + gap), 2, width, Math.Max(3, Height - 4));
         }
     }
 }

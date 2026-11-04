@@ -31,8 +31,9 @@
     - Hold 1 second:  open the menu (switch view, turn screen off, close)
     - Screen off:     tap anywhere to wake it
   Power:
-    - Screen turns itself off after 5 minutes without a match
-    - Wakes on its own when a match starts
+    - After an adjustable idle delay, either returns Home or turns off
+    - Active matches and playing media keep it awake
+    - Wakes on its own when a match starts, or when tapped
     - If you turned it off from the menu, it stays off for the rest of
       that match, then wakes again for your next match (or when tapped)
 */
@@ -51,7 +52,7 @@
 #include "weather_icons.h"
 
 // ------------------------- Settings -------------------------
-const char*    FW_VERSION      = "1.15";           // shown on /status
+const char*    FW_VERSION      = "1.16";           // shown on /status
 const char*    SETUP_AP_NAME   = "deskpec-setup"; // Wi-Fi network the device makes on first boot
 String         authToken;                         // per-device key made on first boot (setup.ino); must match the .cfg
 const uint16_t GSI_PORT        = 3000;            // must match the .cfg file
@@ -192,6 +193,7 @@ App      app = APP_HOME;
 Screen   screen = SCR_APP;
 bool     autoSwitch = false;   // open the game's app when a match starts, go back afterwards
 int      sleepMinutes = 5;     // 0 = never
+bool     idleScreenOff = false; // false = return Home, true = turn the display off
 App      returnApp = APP_HOME; // where auto-switch goes back to
 bool     autoSwitched = false;
 bool     companionSeen = false; // once true, loss of its heartbeat means the PC slept or shut down
@@ -447,6 +449,7 @@ void handleStatus() {
   out["app"]        = app == APP_CS2 ? "cs2" : (app == APP_MEDIA ? "media" : "home");
   out["autoSwitch"] = autoSwitch;
   out["sleepMinutes"] = sleepMinutes;
+  out["idleAction"] = idleScreenOff ? "off" : "home";
   out["mediaConnected"] = mediaConnected();
   out["power"]      = power == AWAKE ? "awake" : (power == ASLEEP_AUTO ? "auto-off" : "manual-off");
   out["lastPacketMsAgo"] = lastPacket ? (long)(millis() - lastPacket) : -1L;
@@ -474,6 +477,14 @@ void handleDeviceSettings() {
       return;
     }
     sleepMinutes = requested;
+  }
+  if (!doc["idleAction"].isNull()) {
+    String requested = doc["idleAction"].as<String>();
+    if (requested != "home" && requested != "off") {
+      server.send(400, "text/plain", "bad idle action");
+      return;
+    }
+    idleScreenOff = requested == "off";
   }
   savePrefs();
   dirty = true;
@@ -1196,13 +1207,20 @@ void loop() {
     dirty = true;
   }
 
-  // ---- Idle returns Home; only loss of the PC heartbeat turns the display off ----
+  // ---- Configurable idle behavior; loss of the PC heartbeat always turns it off ----
   uint32_t sleepMs = (uint32_t)sleepMinutes * 60000UL;
-  if (power == AWAKE && !menuOpen && screen == SCR_APP && app != APP_HOME && sleepMs && !busy && now - lastActivity > sleepMs) {
-    app = APP_HOME;
-    autoSwitched = false;
-    savePrefs();
-    dirty = true;
+  if (power == AWAKE && !menuOpen && screen == SCR_APP && sleepMs && !busy && now - lastActivity > sleepMs) {
+    if (idleScreenOff) {
+      app = APP_HOME;
+      autoSwitched = false;
+      savePrefs();
+      sleepScreen(ASLEEP_AUTO);
+    } else if (app != APP_HOME) {
+      app = APP_HOME;
+      autoSwitched = false;
+      savePrefs();
+      dirty = true;
+    }
   }
   bool pcGone = companionSeen && (media.lastUpdate ? now - media.lastUpdate > PC_SLEEP_MS : now > PC_BOOT_GRACE_MS);
   // A tap must remain useful even while the PC is off.  Without this activity

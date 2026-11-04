@@ -21,6 +21,7 @@ void loadPrefs() {
   bool homeV1  = prefs.getBool("homev1", false);
   autoSwitch   = prefs.getBool("auto", false);
   sleepMinutes = prefs.getUChar("sleep", 5);
+  idleScreenOff = prefs.getBool("idleoff", false);
   authToken    = prefs.getString("token", "");
   goodIp       = prefs.getString("goodip", "");
   companionSeen = prefs.getBool("pcseen", false);
@@ -49,6 +50,7 @@ void savePrefs() {
   prefs.putUChar("app", app);
   prefs.putBool("auto", autoSwitch);
   prefs.putUChar("sleep", sleepMinutes);
+  prefs.putBool("idleoff", idleScreenOff);
   prefs.end();
 }
 
@@ -186,10 +188,14 @@ void onPickerTap(int x, int y) {
 }
 
 // ---- Settings ----
-const Btn SETTINGS_BACK = {16, 172, 288, 44, 0};
+const Btn SETTINGS_BACK = {16, 184, 288, 36, 0};
 
 String sleepLabel() {
   return sleepMinutes == 0 ? String("NEVER") : String(sleepMinutes) + " MIN";
+}
+
+String idleActionLabel() {
+  return idleScreenOff ? String("SCREEN OFF") : String("SHOW HOME");
 }
 
 void drawToggle(TFT_eSPI* g, int x, int y, bool on) {
@@ -206,16 +212,20 @@ void drawSettings(TFT_eSPI* g) {
   g->fillRect(16, 40, 288, 1, C_LINE);
 
   useFont(g, FONT_BOLD13);
-  drawText(g, "AUTO-SWITCH", 16, 72, C_TEXT, C_BG, 2);
-  drawText(g, "IDLE HOME", 16, 128, C_TEXT, C_BG, 2);
-  drawRight(g, sleepLabel(), 304, 136, C_TEXT, C_BG, 2);
+  drawText(g, "AUTO-SWITCH", 16, 62, C_TEXT, C_BG, 2);
+  drawText(g, "IDLE ACTION", 16, 108, C_TEXT, C_BG, 2);
+  drawRight(g, idleActionLabel(), 304, 108, C_TEXT, C_BG, 2);
+  drawText(g, "IDLE AFTER", 16, 150, C_TEXT, C_BG, 2);
+  drawRight(g, sleepLabel(), 304, 150, C_TEXT, C_BG, 2);
   useFont(g, FONT_LABEL);
-  drawText(g, "GAME DURING MATCHES · BACK AFTER", 16, 88, C_DIM, C_BG, 1.5f);
-  drawText(g, "RETURN HOME WHEN IDLE · TAP TO CHANGE", 16, 144, C_DIM, C_BG, 1.5f);
-  drawToggle(g, 263, 66, autoSwitch);
+  drawText(g, "OPEN THE CURRENT GAME OR MEDIA", 16, 78, C_DIM, C_BG, 1.5f);
+  drawText(g, "WHAT HAPPENS WHEN NOTHING IS ACTIVE", 16, 124, C_DIM, C_BG, 1.5f);
+  drawText(g, "WAIT BEFORE THE IDLE ACTION", 16, 166, C_DIM, C_BG, 1.5f);
+  drawToggle(g, 263, 56, autoSwitch);
 
-  g->fillRect(16, 104, 288, 1, C_LINE);
-  g->fillRect(16, 160, 288, 1, C_LINE);
+  g->fillRect(16, 90, 288, 1, C_LINE);
+  g->fillRect(16, 136, 288, 1, C_LINE);
+  g->fillRect(16, 178, 288, 1, C_LINE);
   drawButton(g, SETTINGS_BACK, "BACK", C_TEXT);
 
   // Device address, for the setup page or if the companion can't find it
@@ -224,11 +234,14 @@ void drawSettings(TFT_eSPI* g) {
 }
 
 void onSettingsTap(int x, int y) {
-  if (y >= 44 && y < 104) {
+  if (y >= 44 && y < 90) {
     autoSwitch = !autoSwitch;
     if (!autoSwitch) autoSwitched = false;
     savePrefs();
-  } else if (y >= 104 && y < 160) {
+  } else if (y >= 90 && y < 136) {
+    idleScreenOff = !idleScreenOff;
+    savePrefs();
+  } else if (y >= 136 && y < 178) {
     int i = 0;
     while (i < 5 && SLEEP_CHOICES[i] != sleepMinutes) i++;
     sleepMinutes = SLEEP_CHOICES[(i + 1) % 5];

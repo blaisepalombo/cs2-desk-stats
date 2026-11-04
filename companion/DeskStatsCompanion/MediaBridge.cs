@@ -8,7 +8,7 @@ namespace DeskStatsCompanion;
 
 public record DeviceRuntimeStatus(
     string Version, string Name, string App, bool AutoSwitch, int SleepMinutes,
-    string Power, bool MediaConnected);
+    string? IdleAction, string Power, bool MediaConnected);
 
 // Reads Windows' media session (the same info as the volume pop-up) and keeps the
 // device in sync:
@@ -141,10 +141,10 @@ public sealed class MediaBridge
         }
     }
 
-    public async Task<bool> SetDeviceSettingsAsync(bool autoSwitch, int sleepMinutes, CancellationToken ct)
+    public async Task<bool> SetDeviceSettingsAsync(bool autoSwitch, int sleepMinutes, string idleAction, CancellationToken ct)
     {
         if (Device == null) return false;
-        var body = new { token = Device.Token, autoSwitch, sleepMinutes };
+        var body = new { token = Device.Token, autoSwitch, sleepMinutes, idleAction };
         var json = new StringContent(System.Text.Json.JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
         try
         {
