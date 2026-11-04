@@ -27,6 +27,7 @@ public sealed class TrayContext : ApplicationContext
     readonly SynchronizationContext ui;
     readonly ContextMenuStrip menu;
     bool keepMenuOpen;
+    bool launchNoticeOpen;
 
     public TrayContext()
     {
@@ -105,10 +106,18 @@ public sealed class TrayContext : ApplicationContext
     {
         ui.Post(_ =>
         {
-            if (menu.IsDisposed) return;
-            Log.Write("Start menu launch opened the tray menu");
+            if (menu.IsDisposed || launchNoticeOpen) return;
+            Log.Write("Start menu launch showed the running notice");
             UpdateStatus();
-            menu.Show(Cursor.Position);
+            launchNoticeOpen = true;
+            try
+            {
+                MessageBox.Show(
+                    "deskpec is already running near the Windows clock.\n\n" +
+                    "Right-click its tray icon to change settings or exit.",
+                    "deskpec is running", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            finally { launchNoticeOpen = false; }
         }, null);
     }
 
