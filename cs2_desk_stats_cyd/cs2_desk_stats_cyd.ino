@@ -51,7 +51,7 @@
 #include "weather_icons.h"
 
 // ------------------------- Settings -------------------------
-const char*    FW_VERSION      = "1.13";           // shown on /status
+const char*    FW_VERSION      = "1.14";           // shown on /status
 const char*    SETUP_AP_NAME   = "deskpec-setup"; // Wi-Fi network the device makes on first boot
 String         authToken;                         // per-device key made on first boot (setup.ino); must match the .cfg
 const uint16_t GSI_PORT        = 3000;            // must match the .cfg file
@@ -1181,7 +1181,10 @@ void loop() {
     dirty = true;
   }
   bool pcGone = companionSeen && (media.lastUpdate ? now - media.lastUpdate > PC_SLEEP_MS : now > PC_BOOT_GRACE_MS);
-  if (power == AWAKE && pcGone && !busy) {
+  // A tap must remain useful even while the PC is off.  Without this activity
+  // grace, a stale companion heartbeat put the display back to sleep on the
+  // very next loop after wakeScreen().
+  if (power == AWAKE && pcGone && !busy && now - lastActivity > PC_SLEEP_MS) {
     app = APP_HOME;
     sleepScreen(ASLEEP_AUTO);
   }
