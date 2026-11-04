@@ -6,6 +6,10 @@ using Windows.Media.Control;
 
 namespace DeskStatsCompanion;
 
+public record DeviceRuntimeStatus(
+    string Version, string Name, string App, bool AutoSwitch, int SleepMinutes,
+    string Power, bool MediaConnected);
+
 // Reads Windows' media session (the same info as the volume pop-up) and keeps the
 // device in sync:
 //   on any change  POST /media      title, artist, album, playing, position, duration
@@ -37,6 +41,7 @@ public sealed class MediaBridge
     int failures;
 
     public Device? Device { get; private set; }
+    public DeviceRuntimeStatus? DeviceStatus { get; private set; }
     public Cs2Config.Result? Cs2Status { get; private set; }
     public WeatherService Weather { get; } = new();
     public string NowPlaying { get; private set; } = "Nothing playing";
@@ -63,10 +68,12 @@ public sealed class MediaBridge
                 StatusChanged?.Invoke();
                 if (Device == null) { await Task.Delay(TimeSpan.FromSeconds(10), ct); continue; }
                 UpdateCs2Config(Device);
+                await RefreshDeviceStatusAsync(ct);
             }
 
             await Task.WhenAll(ReportLoopAsync(ct), CommandLoopAsync(ct));
             Device = null;  // lost the device; look for it again
+            DeviceStatus = null;
             StatusChanged?.Invoke();
         }
     }
@@ -119,6 +126,43 @@ public sealed class MediaBridge
     // Forces a fresh search, e.g. after the router gave the device a new address
     public void Rediscover() => failures = int.MaxValue / 2;
     public void ReportNow() => Signal();
+
+    public async Task RefreshDeviceStatusAsync(CancellationToken ct)
+    {
+        if (Device == null) return;
+        try
+        {
+            DeviceStatus = await http.GetFromJsonAsync<DeviceRuntimeStatus>($"{Device.BaseUrl}/status", ct);
+            StatusChanged?.Invoke();
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            Log.Write($"Status refresh failed: {e.Message}");
+        }
+    }
+
+    public async Task<bool> SetDeviceSettingsAsync(bool autoSwitch, int sleepMinutes, CancellationToken ct)
+    {
+        if (Device == null) return false;
+        var body = new { token = Device.Token, autoSwitch, sleepMinutes };
+        var json = new StringContent(System.Text.Json.JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+        try
+        {
+            using var response = await http.PostAsync($"{Device.BaseUrl}/settings", json, ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                Log.Write($"Settings update answered {(int)response.StatusCode}: {await response.Content.ReadAsStringAsync(ct)}");
+                return false;
+            }
+            await RefreshDeviceStatusAsync(ct);
+            return true;
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+        {
+            Log.Write($"Settings update failed: {e.Message}");
+            return false;
+        }
+    }
 
     bool Lost => failures >= 5;
 

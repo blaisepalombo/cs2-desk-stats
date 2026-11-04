@@ -18,7 +18,7 @@ static class StartupManager
     {
         using var key = Registry.CurrentUser.CreateSubKey(RunKey);
         key.DeleteValue(LegacyRunName, false);
-        if (enabled) key.SetValue(RunName, $"\"{Application.ExecutablePath}\"");
+        if (enabled) key.SetValue(RunName, $"\"{Application.ExecutablePath}\" --background");
         else key.DeleteValue(RunName, false);
     }
 }

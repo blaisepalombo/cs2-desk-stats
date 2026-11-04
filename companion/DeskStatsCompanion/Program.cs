@@ -8,7 +8,7 @@ static class Program
     const string ShowEventName = "deskpec.Companion.Show";
 
     [STAThread]
-    static void Main()
+    static void Main(string[] args)
     {
         // Only one copy at a time. A second launch asks the running copy to
         // reveal its menu instead of appearing to do nothing.
@@ -16,6 +16,10 @@ static class Program
         using var mutex = new Mutex(true, MutexName, out bool first);
         if (!first)
         {
+            // This process was launched by the user's Start-menu click, so hand
+            // foreground permission to the already-running tray process before
+            // asking it to reveal the dashboard.
+            AllowSetForegroundWindow(-1);
             showEvent.Set();
             return;
         }
@@ -24,10 +28,14 @@ static class Program
         // Preserve the user's choice while repairing paths left by an older,
         // portable, preview, or relocated copy of the companion.
         if (StartupManager.IsEnabled()) StartupManager.SetEnabled(true);
-        using var context = new TrayContext();
+        bool background = args.Any(a => a.Equals("--background", StringComparison.OrdinalIgnoreCase));
+        using var context = new TrayContext(showDashboardOnLaunch: !background);
         var showRegistration = ThreadPool.RegisterWaitForSingleObject(
             showEvent, (_, _) => context.ShowFromLaunch(), null, Timeout.Infinite, false);
         try { Application.Run(context); }
         finally { showRegistration.Unregister(null); }
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool AllowSetForegroundWindow(int processId);
 }

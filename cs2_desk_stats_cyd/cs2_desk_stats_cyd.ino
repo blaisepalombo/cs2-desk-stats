@@ -51,7 +51,7 @@
 #include "weather_icons.h"
 
 // ------------------------- Settings -------------------------
-const char*    FW_VERSION      = "1.14";           // shown on /status
+const char*    FW_VERSION      = "1.15";           // shown on /status
 const char*    SETUP_AP_NAME   = "deskpec-setup"; // Wi-Fi network the device makes on first boot
 String         authToken;                         // per-device key made on first boot (setup.ino); must match the .cfg
 const uint16_t GSI_PORT        = 3000;            // must match the .cfg file
@@ -455,6 +455,29 @@ void handleStatus() {
   String body;
   serializeJson(out, body);
   server.send(200, "application/json", body);
+}
+
+void handleDeviceSettings() {
+  if (!server.hasArg("plain")) { server.send(400, "text/plain", "no body"); return; }
+  JsonDocument doc;
+  if (deserializeJson(doc, server.arg("plain"))) { server.send(400, "text/plain", "bad json"); return; }
+  if (!authToken.equals(doc["token"] | "")) { server.send(403, "text/plain", "bad token"); return; }
+
+  if (!doc["autoSwitch"].isNull()) {
+    autoSwitch = doc["autoSwitch"].as<bool>();
+    if (!autoSwitch) autoSwitched = false;
+  }
+  if (!doc["sleepMinutes"].isNull()) {
+    int requested = doc["sleepMinutes"].as<int>();
+    if (requested != 0 && requested != 2 && requested != 5 && requested != 10 && requested != 30) {
+      server.send(400, "text/plain", "bad sleep value");
+      return;
+    }
+    sleepMinutes = requested;
+  }
+  savePrefs();
+  dirty = true;
+  server.send(200, "application/json", "{\"ok\":true}");
 }
 
 // ------------------------- Smooth text -------------------------
@@ -1124,6 +1147,7 @@ void setup() {
   webServer.begin();
   server.on("/update", HTTP_POST, handleUpdateDone, handleUpdateUpload);
   server.on("/status", HTTP_GET, handleStatus);
+  server.on("/settings", HTTP_POST, handleDeviceSettings);
   server.on("/discover", HTTP_GET, handleDiscoverHttp);
   server.on("/media", HTTP_POST, handleMediaPost);
   server.on("/media/cmd", HTTP_GET, handleMediaCmd);

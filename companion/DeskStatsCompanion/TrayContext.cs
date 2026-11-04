@@ -14,6 +14,7 @@ sealed class StayOpenMenuItem(string text) : ToolStripMenuItem(text)
 public sealed class TrayContext : ApplicationContext
 {
     readonly NotifyIcon tray;
+    readonly ToolStripMenuItem openItem = new("Open deskpec");
     readonly ToolStripMenuItem deviceItem = new("Looking for the desk display...") { Enabled = false };
     readonly ToolStripMenuItem playingItem = new("Nothing playing") { Enabled = false };
     readonly ToolStripMenuItem weatherItem = new("Weather location not set") { Enabled = false };
@@ -26,12 +27,14 @@ public sealed class TrayContext : ApplicationContext
     readonly CancellationTokenSource cts = new();
     readonly SynchronizationContext ui;
     readonly ContextMenuStrip menu;
+    readonly DashboardForm dashboard;
     bool keepMenuOpen;
-    bool launchNoticeOpen;
 
-    public TrayContext()
+    public TrayContext(bool showDashboardOnLaunch)
     {
         ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
+        openItem.Font = new Font(SystemFonts.DefaultFont, FontStyle.Bold);
+        openItem.Click += (_, _) => ShowDashboard();
         startupItem.Click += (_, _) =>
         {
             StartupManager.SetEnabled(!StartupManager.IsEnabled());
@@ -59,6 +62,8 @@ public sealed class TrayContext : ApplicationContext
                 keepMenuOpen = false;
             }
         };
+        menu.Items.Add(openItem);
+        menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(deviceItem);
         menu.Items.Add(playingItem);
         menu.Items.Add(weatherItem);
@@ -77,10 +82,16 @@ public sealed class TrayContext : ApplicationContext
             ContextMenuStrip = menu,
             Visible = true,
         };
+        tray.DoubleClick += (_, _) => ShowDashboard();
 
         bridge.StatusChanged += () => ui.Post(_ => UpdateStatus(), null);
         bridge.RestartCs2Needed += () => ui.Post(_ => tray.ShowBalloonTip(8000, "Restart CS2",
             "The desk display's address changed. Restart CS2 so it sends stats to the new one.", ToolTipIcon.Info), null);
+        // Create the dashboard on the UI thread even when Windows starts us in
+        // the background. Revealing an existing form later is reliable; creating
+        // the first form from a cross-thread single-instance callback is not.
+        dashboard = new DashboardForm(bridge);
+        _ = dashboard.Handle;
         UpdateMenuChecks();
         _ = Task.Run(async () =>
         {
@@ -88,7 +99,16 @@ public sealed class TrayContext : ApplicationContext
             catch (OperationCanceledException) { }
             catch (Exception e) { Log.Write($"Bridge stopped: {e}"); }
         });
-        if (!AppSettings.FirstRunComplete) new FirstRunForm(bridge).Show();
+        if (!AppSettings.FirstRunComplete)
+        {
+            var firstRun = new FirstRunForm(bridge);
+            firstRun.FormClosed += (_, _) =>
+            {
+                if (AppSettings.FirstRunComplete) ShowDashboard();
+            };
+            firstRun.Show();
+        }
+        else if (showDashboardOnLaunch) ShowDashboard();
     }
 
     void UpdateStatus()
@@ -104,21 +124,19 @@ public sealed class TrayContext : ApplicationContext
 
     public void ShowFromLaunch()
     {
-        ui.Post(_ =>
-        {
-            if (menu.IsDisposed || launchNoticeOpen) return;
-            Log.Write("Start menu launch showed the running notice");
-            UpdateStatus();
-            launchNoticeOpen = true;
-            try
-            {
-                MessageBox.Show(
-                    "deskpec is already running near the Windows clock.\n\n" +
-                    "Right-click its tray icon to change settings or exit.",
-                    "deskpec is running", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            }
-            finally { launchNoticeOpen = false; }
-        }, null);
+        if (dashboard.IsDisposed) return;
+        dashboard.BeginInvoke(ShowDashboard);
+    }
+
+    void ShowDashboard()
+    {
+        Log.Write("Opening dashboard");
+        if (dashboard.WindowState == FormWindowState.Minimized) dashboard.WindowState = FormWindowState.Normal;
+        dashboard.WindowState = FormWindowState.Normal;
+        dashboard.Show();
+        dashboard.Activate();
+        dashboard.BringToFront();
+        SetForegroundWindow(dashboard.Handle);
     }
 
     void UpdateMenuChecks()
@@ -213,9 +231,13 @@ public sealed class TrayContext : ApplicationContext
     protected override void ExitThreadCore()
     {
         cts.Cancel();
+        dashboard.Shutdown();
         tray.Visible = false;
         tray.Dispose();
         checkImage.Dispose();
         base.ExitThreadCore();
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool SetForegroundWindow(IntPtr window);
 }
