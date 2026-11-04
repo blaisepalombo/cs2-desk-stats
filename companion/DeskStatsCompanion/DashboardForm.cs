@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using Windows.Devices.Geolocation;
@@ -35,7 +34,6 @@ public sealed class DashboardForm : Form
     readonly DashboardChoice sleepChoice = new();
     readonly PhosphorButton locationButton = new("UPDATE");
     readonly PhosphorButton reconnectButton = new("RECONNECT");
-    readonly PhosphorButton deviceSetupButton = new("OPEN DEVICE SETUP", primary: true);
     readonly System.Windows.Forms.Timer refreshTimer = new() { Interval = 5000 };
     bool suppressChanges;
     bool refreshing;
@@ -96,8 +94,6 @@ public sealed class DashboardForm : Form
             footerStatus.Text = "● SEARCHING FOR DISPLAY";
             footerStatus.ForeColor = Amber;
         };
-        deviceSetupButton.Click += (_, _) => OpenDeviceSetup();
-
         bridge.StatusChanged += BridgeStatusChanged;
         refreshTimer.Tick += async (_, _) => await RefreshDeviceAsync();
         refreshTimer.Start();
@@ -196,11 +192,7 @@ public sealed class DashboardForm : Form
         var panel = new Panel { Dock = DockStyle.Fill, BackColor = Black };
         var line = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = GreenLine };
         footerStatus.Location = new Point(0, 23); footerStatus.AutoSize = true;
-        deviceSetupButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-        deviceSetupButton.Size = new Size(160, 34);
-        deviceSetupButton.Location = new Point(780, 12);
-        panel.Controls.Add(line); panel.Controls.Add(footerStatus); panel.Controls.Add(deviceSetupButton);
-        panel.Resize += (_, _) => deviceSetupButton.Left = panel.ClientSize.Width - deviceSetupButton.Width;
+        panel.Controls.Add(line); panel.Controls.Add(footerStatus);
         return panel;
     }
 
@@ -304,7 +296,6 @@ public sealed class DashboardForm : Form
                 : $"FIRMWARE {status.Version} · {device!.Ip}";
             footerStatus.Text = device == null ? "● DISPLAY OFFLINE" : "● ALL SYSTEMS NORMAL";
             footerStatus.ForeColor = device == null ? Amber : Green;
-            deviceSetupButton.Enabled = device != null;
         }
         finally { suppressChanges = false; }
     }
@@ -385,14 +376,6 @@ public sealed class DashboardForm : Form
             MessageBox.Show(this, "Windows could not determine your location. You can try again later.", "Weather", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         finally { locationButton.Enabled = true; UpdateStatus(); }
-    }
-
-    void OpenDeviceSetup()
-    {
-        var device = bridge.Device;
-        if (device == null) return;
-        string host = device.Host ?? device.Ip;
-        Process.Start(new ProcessStartInfo($"http://{host}") { UseShellExecute = true });
     }
 
     static string Shorten(string value, int max) => value.Length <= max ? value : value[..(max - 1)] + "…";
