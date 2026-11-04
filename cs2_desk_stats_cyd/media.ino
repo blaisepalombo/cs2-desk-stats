@@ -28,6 +28,20 @@ bool mediaConnected() {
   return media.lastUpdate && millis() - media.lastUpdate < MEDIA_STALE_MS;
 }
 
+void noteCompanion() {
+  media.lastUpdate = millis();
+  if (!companionSeen) {
+    companionSeen = true;
+    prefs.begin("deskstats", false);
+    prefs.putBool("pcseen", true);
+    prefs.end();
+  }
+  if (power == ASLEEP_AUTO) {
+    app = APP_HOME;
+    wakeScreen();
+  }
+}
+
 uint32_t mediaPosition() {
   uint32_t pos = media.posMs + (media.playing ? millis() - media.posAt : 0);
   return media.durMs ? min(pos, media.durMs) : pos;
@@ -43,6 +57,7 @@ void handleMediaPost() {
   media.title   = doc["title"]  | "";
   media.artist  = doc["artist"] | "";
   media.album   = doc["album"]  | "";
+  updateHomeState(doc);
   String key = media.title + "|" + media.artist;
   if (key != trackKey) { trackKey = key; artValid = false; artChunks = 0; }  // new song: old art goes
   bool playing  = doc["playing"] | false;
@@ -53,8 +68,8 @@ void handleMediaPost() {
     media.posMs   = doc["position"] | 0;
     media.posAt   = millis();
   }
-  media.lastUpdate = millis();
-  if (app == APP_MEDIA) dirty = true;
+  noteCompanion();
+  if (app == APP_MEDIA || app == APP_HOME) dirty = true;
 }
 
 void handleMediaArt() {
@@ -107,7 +122,7 @@ void handleDiscovery() {
 
 void handleMediaCmd() {
   if (server.arg("token") != authToken) { server.send(403, "text/plain", "bad token"); return; }
-  media.lastUpdate = millis();  // polling counts as being connected
+  noteCompanion();              // polling counts as the PC heartbeat
   server.send(200, "application/json", "{\"cmd\":\"" + media.pendingCmd + "\"}");
   media.pendingCmd = "";
 }
@@ -170,55 +185,60 @@ void drawMediaIdle(TFT_eSPI* g) {
 
 void drawMedia(TFT_eSPI* g) {
   g->fillRect(0, 0, W, H, C_BG);
+  useFont(g, FONT_SMALL);
+  drawText(g, "MEDIA", 16, 25, C_DIM, C_BG, 1.5f);
+  drawSmallClock(g, 25);
+  g->fillRect(16, 40, 288, 1, C_LINE);
   if (!mediaConnected() || media.title.length() == 0) { drawMediaIdle(g); return; }
 
-  // Album art, or a stand-in until it arrives
+  // Album art scaled to 104 px so the standard 40 px header and divider stay clear.
+  const int ART_ON_SCREEN = 104, ART_X = 16, ART_Y = 52;
   if (artValid) {
-    for (int y = 0; y < ART; y++)
-      for (int x = 0; x < ART; x++) g->drawPixel(16 + x, 16 + y, artBuf[y * ART + x]);
+    for (int y = 0; y < ART_ON_SCREEN; y++)
+      for (int x = 0; x < ART_ON_SCREEN; x++)
+        g->drawPixel(ART_X + x, ART_Y + y, artBuf[(y * ART / ART_ON_SCREEN) * ART + (x * ART / ART_ON_SCREEN)]);
   } else {
-    g->fillSmoothRoundRect(16, 16, 120, 120, 6, C_ARTBOX, C_BG);
-    iconRing(g, 76, 76, 14, C_OUTLINE);
+    g->fillSmoothRoundRect(ART_X, ART_Y, ART_ON_SCREEN, ART_ON_SCREEN, 6, C_ARTBOX, C_BG);
+    iconRing(g, ART_X + ART_ON_SCREEN / 2, ART_Y + ART_ON_SCREEN / 2, 14, C_OUTLINE);
   }
 
-  // Title (up to two lines), artist, album as one block, centered beside the art
-  const int TX = 150, TW = 154;
+  // Four aligned baselines use the full art height without crowding either edge.
+  const int TX = 136, TW = 168;
   String lines[2];
   useFont(g, FONT_TITLE);
   int n = wrapText(g, media.title, TW, 2, lines);
-  int y = n > 1 ? 53 : 65;                     // first title baseline
+  int y = n > 1 ? 66 : 72;
   for (int i = 0; i < n; i++) drawText(g, lines[i], TX, y + i * 24, C_TEXT, C_BG);
-  y += (n - 1) * 24 + 21;                      // artist baseline
   useFont(g, FONT_ARTIST);
-  drawText(g, ellipsize(g, media.artist, TW), TX, y, C_ARTIST, C_BG);
+  drawText(g, ellipsize(g, media.artist, TW), TX, n > 1 ? 118 : 111, C_ARTIST, C_BG);
   useFont(g, FONT_ALBUM);
-  drawText(g, ellipsize(g, media.album, TW), TX, y + 17, C_DIM, C_BG);
+  drawText(g, ellipsize(g, media.album, TW), TX, 146, C_DIM, C_BG);
 
   // Progress bar and times
   uint32_t pos = mediaPosition();
   int fill = media.durMs ? (int)((uint64_t)288 * pos / media.durMs) : 0;
-  g->fillSmoothRoundRect(16, 152, 288, 4, 2, C_LINE, C_BG);
-  if (fill >= 4) g->fillSmoothRoundRect(16, 152, fill, 4, 2, C_APP_MEDIA, C_LINE);
-  g->fillSmoothCircle(16 + fill, 154, 4, C_TEXT, C_BG);
+  g->fillSmoothRoundRect(16, 169, 288, 4, 2, C_LINE, C_BG);
+  if (fill >= 4) g->fillSmoothRoundRect(16, 169, fill, 4, 2, C_APP_MEDIA, C_LINE);
+  g->fillSmoothCircle(16 + fill, 171, 4, C_TEXT, C_BG);
   useFont(g, FONT_LABEL);
-  drawText(g, clockTime(pos), 16, 172, C_DIM, C_BG, 1);
-  drawRight(g, clockTime(media.durMs), 304, 172, C_DIM, C_BG, 1);
+  drawText(g, clockTime(pos), 16, 189, C_DIM, C_BG, 1);
+  drawRight(g, clockTime(media.durMs), 304, 189, C_DIM, C_BG, 1);
 
   // Controls: previous, play/pause, next
-  line2(g, 90, 196, 90, 216, C_TEXT);
-  line2(g, 110, 196, 110, 216, C_TEXT);
-  line2(g, 110, 216, 94, 206, C_TEXT);
-  line2(g, 94, 206, 110, 196, C_TEXT);
-  line2(g, 210, 196, 210, 216, C_TEXT);
-  line2(g, 210, 216, 226, 206, C_TEXT);
-  line2(g, 226, 206, 210, 196, C_TEXT);
-  line2(g, 230, 196, 230, 216, C_TEXT);
-  iconRing(g, 160, 206, 22, C_APP_MEDIA);
+  line2(g, 90, 207, 90, 225, C_TEXT);
+  line2(g, 109, 207, 109, 225, C_TEXT);
+  line2(g, 109, 225, 94, 216, C_TEXT);
+  line2(g, 94, 216, 109, 207, C_TEXT);
+  line2(g, 211, 207, 211, 225, C_TEXT);
+  line2(g, 211, 225, 226, 216, C_TEXT);
+  line2(g, 226, 216, 211, 207, C_TEXT);
+  line2(g, 230, 207, 230, 225, C_TEXT);
+  iconRing(g, 160, 216, 20, C_APP_MEDIA);
   if (media.playing) {
-    g->fillRect(152, 197, 5, 18, C_APP_MEDIA);
-    g->fillRect(163, 197, 5, 18, C_APP_MEDIA);
+    g->fillRect(152, 208, 5, 16, C_APP_MEDIA);
+    g->fillRect(163, 208, 5, 16, C_APP_MEDIA);
   } else {
-    g->fillTriangle(155, 196, 155, 216, 171, 206, C_APP_MEDIA);
+    g->fillTriangle(155, 207, 155, 225, 170, 216, C_APP_MEDIA);
   }
 }
 

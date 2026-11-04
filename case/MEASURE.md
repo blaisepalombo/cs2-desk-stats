@@ -35,5 +35,22 @@ Write each number next to its line and send them back; each one maps to a settin
 
 ## Power (the case's USB-C port)
 17. ~~Power connector~~ found: **P1** (VIN, TX, RX, GND) is on the right edge below the USB-C port. Nothing to measure.
-18. **USB-C breakout board** (once you have one): width ______ (`usbc_pcb_w`), length ______ (`usbc_pcb_l`),
-    thickness ______ (`usbc_pcb_t`), and how tall the USB-C socket stands above the board ______ (`usbc_sock_h`)
+18. **Prewired USB-C panel socket** (ALMOCN two-screw flange). Hold it with the
+    cable opening facing you and the two screw holes left/right:
+
+    - Flange overall width, left to right: ______
+    - Flange overall height, top to bottom: ______
+    - Flange thickness, front face to back face: ______
+    - Screw-hole center-to-center distance: ______
+    - Screw-hole diameter: ______
+    - Rear body width (ignore the flange): ______
+    - Rear body height (ignore the flange): ______
+    - Rear body depth, flange back to where the wires begin: ______
+    - USB-C metal opening width: ______
+    - USB-C metal opening height: ______
+    - Is the metal opening flush with the flange front, recessed, or sticking out?
+      Direction: ______   Amount: ______
+
+    Also take one straight-on photo and one side photo next to the calipers. The
+    flange will mount from inside the back shell; its screw heads and joint stay
+    hidden inside the case.

@@ -30,3 +30,14 @@ the long side", "window shows 1 mm of dark edge at the top"). Each one maps to a
 
 ## Not tested by this print
 The snap fit, back shell, USB-C socket and fabric wrap. Those come with the full case.
+
+## Test-print results (2026-11-02)
+
+- Glass and board fit well enough to test, but the board has not yet been screwed down.
+- With the display powered, the visible picture appears high and right. About 1.6 mm of
+  dark glass is visible along the left and bottom edges. Recheck all four edges after the
+  board is located by screws before changing the window position.
+- Viewed from behind the board, the two pilot holes on the USB-port side line up well.
+  The two pilots on the opposite side are about 0.8-1.0 mm too far left and should move
+  approximately 0.9 mm to the right. This means the model needs separate left/right hole
+  positions instead of one symmetric horizontal inset.

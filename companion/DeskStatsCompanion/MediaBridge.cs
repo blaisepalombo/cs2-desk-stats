@@ -37,6 +37,7 @@ public sealed class MediaBridge
     int failures;
 
     public Device? Device { get; private set; }
+    public WeatherService Weather { get; } = new();
     public string NowPlaying { get; private set; } = "Nothing playing";
     public event Action? StatusChanged;
     public event Action? RestartCs2Needed;   // config changed while CS2 was running
@@ -114,6 +115,7 @@ public sealed class MediaBridge
 
     // Forces a fresh search, e.g. after the router gave the device a new address
     public void Rediscover() => failures = int.MaxValue / 2;
+    public void ReportNow() => Signal();
 
     bool Lost => failures >= 5;
 
@@ -168,6 +170,8 @@ public sealed class MediaBridge
 
     async Task ReportAsync(CancellationToken ct)
     {
+        await Weather.RefreshIfDueAsync(ct);
+        var currentWeather = Weather.Current;
         var session = manager?.GetCurrentSession();
         string title = "", artist = "", album = "";
         bool playing = false;
@@ -211,7 +215,20 @@ public sealed class MediaBridge
 
         // Sent as a plain string so it has a Content-Length; the device's web server
         // can't read the chunked bodies PostAsJsonAsync produces.
-        var body = new { token = Device!.Token, title, artist, album, playing, position, duration };
+        var body = new {
+            token = Device!.Token, title, artist, album, playing, position, duration,
+            utcOffsetMinutes = (int)DateTimeOffset.Now.Offset.TotalMinutes,
+            weatherSetup = !Weather.HasLocation,
+            weatherEnabled = Weather.Enabled,
+            weather = !Weather.Enabled || currentWeather == null ? null : new {
+                valid = currentWeather.Valid,
+                temp = currentWeather.Temp,
+                high = currentWeather.High,
+                low = currentWeather.Low,
+                condition = currentWeather.Condition,
+                code = currentWeather.Code
+            }
+        };
         var json = new StringContent(System.Text.Json.JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
         var res = await http.PostAsync($"{Device.BaseUrl}/media", json, ct);
         if (!res.IsSuccessStatusCode)

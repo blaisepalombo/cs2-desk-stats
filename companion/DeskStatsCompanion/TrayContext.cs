@@ -1,8 +1,15 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using Microsoft.Win32;
+using Windows.Devices.Geolocation;
 
 namespace DeskStatsCompanion;
+
+// Toggle settings should remain visible long enough to show their new state.
+sealed class StayOpenMenuItem(string text) : ToolStripMenuItem(text)
+{
+    protected override bool DismissWhenClicked => false;
+}
 
 // The tray icon and its menu. Everything else happens in MediaBridge.
 public sealed class TrayContext : ApplicationContext
@@ -13,25 +20,58 @@ public sealed class TrayContext : ApplicationContext
     readonly NotifyIcon tray;
     readonly ToolStripMenuItem deviceItem = new("Looking for the desk display...") { Enabled = false };
     readonly ToolStripMenuItem playingItem = new("Nothing playing") { Enabled = false };
-    readonly ToolStripMenuItem startupItem = new("Start with Windows") { CheckOnClick = true };
+    readonly ToolStripMenuItem weatherItem = new("Weather location not set") { Enabled = false };
+    readonly ToolStripMenuItem setupWeatherItem = new("Set up weather using my location...");
+    readonly StayOpenMenuItem weatherToggleItem = new("Show weather on Home");
+    readonly ToolStripMenuItem findItem = new("Reconnect display");
+    readonly StayOpenMenuItem startupItem = new("Start with Windows");
+    readonly Image checkImage = MakeCheckImage();
     readonly MediaBridge bridge = new();
     readonly CancellationTokenSource cts = new();
     readonly SynchronizationContext ui;
+    readonly ContextMenuStrip menu;
+    bool keepMenuOpen;
 
     public TrayContext()
     {
         ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
-        startupItem.Checked = StartsWithWindows();
-        startupItem.CheckedChanged += (_, _) => SetStartWithWindows(startupItem.Checked);
+        startupItem.Click += (_, _) =>
+        {
+            SetStartWithWindows(!StartsWithWindows());
+            UpdateMenuChecks();
+        };
+        startupItem.MouseDown += (_, _) => keepMenuOpen = true;
+        setupWeatherItem.Click += async (_, _) => await SetUpWeatherAsync();
+        weatherToggleItem.Click += (_, _) =>
+        {
+            bridge.Weather.SetEnabled(!bridge.Weather.Enabled);
+            bridge.ReportNow();
+            UpdateStatus();
+        };
+        weatherToggleItem.MouseDown += (_, _) => keepMenuOpen = true;
+        findItem.Click += (_, _) => bridge.Rediscover();
 
-        var menu = new ContextMenuStrip();
+        menu = new ContextMenuStrip { ShowCheckMargin = false, ShowImageMargin = true };
+        menu.ItemClicked += (_, e) =>
+            keepMenuOpen = e.ClickedItem == startupItem || e.ClickedItem == weatherToggleItem;
+        menu.Closing += (_, e) =>
+        {
+            if (e.CloseReason == ToolStripDropDownCloseReason.ItemClicked && keepMenuOpen)
+            {
+                e.Cancel = true;
+                keepMenuOpen = false;
+            }
+        };
         menu.Items.Add(deviceItem);
         menu.Items.Add(playingItem);
+        menu.Items.Add(weatherItem);
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Find the display again", null, (_, _) => bridge.Rediscover());
+        menu.Items.Add(setupWeatherItem);
+        menu.Items.Add(weatherToggleItem);
         menu.Items.Add(startupItem);
+        menu.Items.Add(findItem);
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Exit", null, (_, _) => ExitThread());
+        menu.Items.Add("Exit deskpec", null, (_, _) => ExitThread());
 
         tray = new NotifyIcon
         {
@@ -44,6 +84,7 @@ public sealed class TrayContext : ApplicationContext
         bridge.StatusChanged += () => ui.Post(_ => UpdateStatus(), null);
         bridge.RestartCs2Needed += () => ui.Post(_ => tray.ShowBalloonTip(8000, "Restart CS2",
             "The desk display's address changed. Restart CS2 so it sends stats to the new one.", ToolTipIcon.Info), null);
+        UpdateMenuChecks();
         _ = Task.Run(async () =>
         {
             try { await bridge.RunAsync(cts.Token); }
@@ -55,12 +96,60 @@ public sealed class TrayContext : ApplicationContext
     void UpdateStatus()
     {
         var d = bridge.Device;
-        deviceItem.Text = d == null ? "Looking for the display..." : $"Connected to {d.Host ?? d.Ip}";
+        deviceItem.Text = d == null ? "Display not connected" : d.Host ?? d.Ip;
         playingItem.Text = Shorten(bridge.NowPlaying, 60);
+        weatherItem.Text = Shorten(bridge.Weather.Status, 60);
+        findItem.Visible = d == null;
+        UpdateMenuChecks();
         tray.Text = Shorten(d == null ? "deskpec: looking for the display" : $"deskpec: {bridge.NowPlaying}", 63);
     }
 
+    void UpdateMenuChecks()
+    {
+        setupWeatherItem.Text = bridge.Weather.HasLocation ? "Weather location" : "Set up weather using my location...";
+        setupWeatherItem.Image = bridge.Weather.HasLocation ? checkImage : null;
+        weatherToggleItem.Visible = bridge.Weather.HasLocation;
+        weatherToggleItem.Image = bridge.Weather.Enabled ? checkImage : null;
+        startupItem.Image = StartsWithWindows() ? checkImage : null;
+    }
+
     static string Shorten(string s, int max) => s.Length <= max ? s : s[..(max - 3)] + "...";
+
+    async Task SetUpWeatherAsync()
+    {
+        var answer = MessageBox.Show(
+            "deskpec will ask Windows for your approximate location once so it can request local weather. " +
+            "Only coordinates rounded to about 1 km are saved, and they stay on this PC except for weather requests to the National Weather Service.\n\nContinue?",
+            "Set up deskpec weather", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+        if (answer != DialogResult.Yes) return;
+
+        setupWeatherItem.Enabled = false;
+        try
+        {
+            var access = await bridge.Weather.ConfigureFromWindowsAsync();
+            if (access == GeolocationAccessStatus.Allowed)
+            {
+                await bridge.Weather.RefreshIfDueAsync(CancellationToken.None);
+                bridge.ReportNow();
+                UpdateStatus();
+                tray.ShowBalloonTip(5000, "Weather is ready", "deskpec will use your approximate Windows location.", ToolTipIcon.Info);
+            }
+            else
+            {
+                MessageBox.Show(
+                    "No problem—Home will stay as a clock. You can set up weather later from the deskpec tray menu. " +
+                    "If location was blocked, enable it in Windows Settings under Privacy & security > Location first.",
+                    "Weather left off", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+        }
+        catch (Exception e)
+        {
+            Log.Write($"Weather setup failed: {e}");
+            MessageBox.Show("Windows could not determine your location. Home will stay as a clock, and you can try weather setup again later from the deskpec tray menu.",
+                            "Weather setup", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        finally { setupWeatherItem.Enabled = true; }
+    }
 
     static bool StartsWithWindows()
     {
@@ -73,6 +162,21 @@ public sealed class TrayContext : ApplicationContext
         using var key = Registry.CurrentUser.CreateSubKey(RunKey);
         if (on) key.SetValue(RunName, $"\"{Application.ExecutablePath}\"");
         else key.DeleteValue(RunName, false);
+    }
+
+    static Image MakeCheckImage()
+    {
+        var bmp = new Bitmap(16, 16);
+        using var g = Graphics.FromImage(bmp);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        using var pen = new Pen(Color.FromArgb(91, 169, 113), 2.4f)
+        {
+            StartCap = LineCap.Round,
+            EndCap = LineCap.Round,
+            LineJoin = LineJoin.Round
+        };
+        g.DrawLines(pen, [new PointF(2.5f, 8.2f), new PointF(6.4f, 12.0f), new PointF(13.5f, 4.0f)]);
+        return bmp;
     }
 
     // Sage play button in a ring, matching the device's Media icon
@@ -96,6 +200,7 @@ public sealed class TrayContext : ApplicationContext
         cts.Cancel();
         tray.Visible = false;
         tray.Dispose();
+        checkImage.Dispose();
         base.ExitThreadCore();
     }
 }

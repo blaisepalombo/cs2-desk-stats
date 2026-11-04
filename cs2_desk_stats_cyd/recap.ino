@@ -42,6 +42,7 @@ void drawRecap(TFT_eSPI* g) {
   useFont(g, FONT_SMALL);
   drawText(g, s.map.length() ? s.map : String("CS2"), 16, 24, C_DIM, C_BG, 1.5f);
   drawRight(g, "MATCH OVER", 304, 24, C_DIM, C_BG, 1.5f);
+  drawSmallClock(g, 24);
   g->fillRect(16, 40, 288, 1, C_LINE);
 
   // Result row, centered as one group

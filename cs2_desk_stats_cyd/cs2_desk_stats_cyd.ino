@@ -46,10 +46,12 @@
 #include <XPT2046_Touchscreen.h>
 #include <Preferences.h>
 #include <ESPmDNS.h>
+#include <time.h>
 #include "fonts.h"
+#include "weather_icons.h"
 
 // ------------------------- Settings -------------------------
-const char*    FW_VERSION      = "1.10";           // shown on /status
+const char*    FW_VERSION      = "1.13";           // shown on /status
 const char*    SETUP_AP_NAME   = "deskpec-setup"; // Wi-Fi network the device makes on first boot
 String         authToken;                         // per-device key made on first boot (setup.ino); must match the .cfg
 const uint16_t GSI_PORT        = 3000;            // must match the .cfg file
@@ -57,6 +59,8 @@ const bool     INVERT_DISPLAY  = false;           // set true if colors look inv
 const uint32_t STALE_MS        = 30000;           // no data for this long -> "waiting" screen
 const uint32_t RETURN_AFTER_MS = 60000;           // auto-switch goes back this long after a match ends
 const uint32_t MEDIA_STALE_MS  = 10000;           // companion counts as gone after this long
+const uint32_t PC_SLEEP_MS     = 60000;           // no companion heartbeat -> display off
+const uint32_t PC_BOOT_GRACE_MS = 90000;          // let Windows and the companion start after boot
 const uint32_t LONG_PRESS_MS   = 800;             // hold this long to open the menu
 const uint32_t MENU_TIMEOUT_MS = 8000;            // menu closes itself after this
 const uint32_t FRAME_MS        = 50;              // fastest redraw rate
@@ -126,7 +130,7 @@ enum BufferMode { BUF_HALVES, BUF_FULL8, BUF_DIRECT };
 enum View       { VIEW_FULL, VIEW_BIG };
 enum Power      { AWAKE, ASLEEP_AUTO, ASLEEP_MANUAL };
 enum Takeover   { TO_NONE, TO_ACE, TO_STREAK, TO_MVP };
-enum App        { APP_CS2, APP_MEDIA };
+enum App        { APP_CS2 = 0, APP_MEDIA = 1, APP_HOME = 2 };
 enum Screen     { SCR_APP, SCR_PICKER, SCR_SETTINGS };   // the running app, or a system screen on top
 enum Action     { ACT_VIEW, ACT_APPS, ACT_OFF, ACT_CLOSE };
 enum BootScreen { BOOT_CONNECTING, BOOT_SETUP, BOOT_FAILED };
@@ -175,17 +179,22 @@ struct Btn { int x, y, w, h, action; };
 // Declared up here so Arduino's auto-generated prototypes can see it.
 struct Rot { float c, s, ox, oy; };
 
+// home.ino helpers used by screens in this main file (Arduino's automatic
+// prototype pass does not reliably catch functions with default arguments).
+void drawSmallClock(TFT_eSPI* g, int baseline);
+
 Stats s;
 Media media;
 Recap recap;
 String goodIp = "";           // address CS2 last reached us on (setup.ino)
 Preferences prefs;
-App      app = APP_CS2;
+App      app = APP_HOME;
 Screen   screen = SCR_APP;
 bool     autoSwitch = false;   // open the game's app when a match starts, go back afterwards
 int      sleepMinutes = 5;     // 0 = never
-App      returnApp = APP_CS2;  // where auto-switch goes back to
+App      returnApp = APP_HOME; // where auto-switch goes back to
 bool     autoSwitched = false;
+bool     companionSeen = false; // once true, loss of its heartbeat means the PC slept or shut down
 uint32_t lastActivity = 0;     // last touch, match packet or playing music (drives auto-sleep)
 int prevKills = -1, prevDeaths = -1, prevRoundKills = 0, prevMvps = -1;
 int pendingMvpRound = 0;       // MVP waiting for an ACE screen to finish (0 = none)
@@ -435,7 +444,7 @@ void handleStatus() {
   out["headshots"]  = recapHeadshots();
   out["recap"]      = recap.active;
   out["addressChanged"] = addressChanged();
-  out["app"]        = app == APP_CS2 ? "cs2" : "media";
+  out["app"]        = app == APP_CS2 ? "cs2" : (app == APP_MEDIA ? "media" : "home");
   out["autoSwitch"] = autoSwitch;
   out["sleepMinutes"] = sleepMinutes;
   out["mediaConnected"] = mediaConnected();
@@ -573,6 +582,7 @@ void drawWaiting(TFT_eSPI* g) {
   useFont(g, FONT_SMALL);
   drawText(g, "CS2", 16, 24, C_DIM, C_BG, 1.5f);
   drawRight(g, "HOLD FOR MENU", 304, 24, C_DIM, C_BG, 1.5f);
+  drawSmallClock(g, 24);
   g->fillRect(16, 40, 288, 1, C_LINE);
 
   useFont(g, FONT_TAKELABEL);
@@ -796,6 +806,8 @@ void drawTopBar(TFT_eSPI* g) {
     float w = r - l;
     g->fillSmoothRoundRect(lroundf(W / 2 - w / 2 - 10), 10, lroundf(w + 20), 19, 9, C_TEXT, C_BG);
     drawCentered(g, "SPECTATING", W / 2, 24, TFT_BLACK, C_TEXT, 1.5f);
+  } else {
+    drawSmallClock(g, 24);
   }
 
   g->fillRect(16, 40, 288, 1, C_LINE);
@@ -911,6 +923,8 @@ void drawFrame(TFT_eSPI* g) {
     drawPicker(g);
   } else if (screen == SCR_SETTINGS) {
     drawSettings(g);
+  } else if (app == APP_HOME) {
+    drawHome(g);
   } else if (app == APP_MEDIA) {
     drawMedia(g);
   } else if (recap.active && !takeoverActive()) {
@@ -986,6 +1000,7 @@ void onTap(int x, int y) {
   if (menuOpen)                { onMenuTap(x, y); return; }
   if (screen == SCR_PICKER)    { onPickerTap(x, y); return; }
   if (screen == SCR_SETTINGS)  { onSettingsTap(x, y); return; }
+  if (app == APP_HOME)         { return; }
   if (app == APP_MEDIA)        { onMediaTap(x, y); return; }
   if (takeoverActive()) {      // tap skips an ACE / MVP / streak screen
     takeoverUntil = 0;
@@ -1097,6 +1112,10 @@ void setup() {
   // companion can't find the device.
   WiFi.setSleep(false);
 
+  // NTP keeps UTC. The companion sends Windows' current UTC offset, including
+  // daylight saving time, so the device never needs a hardcoded location.
+  configTime(0, 0, "pool.ntp.org", "time.nist.gov");
+
   server.on("/", HTTP_POST, handleGsi);
   server.on("/", HTTP_GET, [] { handleSetupPage(server); });
   server.on("/config", HTTP_GET, [] { handleConfigDownload(server); });
@@ -1129,7 +1148,7 @@ void loop() {
   handleDiscovery();
   uint32_t now = millis();
 
-  // Something worth keeping the screen on for: a live match in CS2, or music in Media
+  // Something worth keeping the current app open: a live match, or playing media.
   bool busy = (app == APP_CS2 && !isStale()) || (app == APP_MEDIA && mediaConnected() && media.playing);
   if (busy) lastActivity = now;
 
@@ -1153,9 +1172,17 @@ void loop() {
     dirty = true;
   }
 
-  // ---- Going to sleep on its own ----
+  // ---- Idle returns Home; only loss of the PC heartbeat turns the display off ----
   uint32_t sleepMs = (uint32_t)sleepMinutes * 60000UL;
-  if (power == AWAKE && !menuOpen && sleepMs && !busy && now - lastActivity > sleepMs) {
+  if (power == AWAKE && !menuOpen && screen == SCR_APP && app != APP_HOME && sleepMs && !busy && now - lastActivity > sleepMs) {
+    app = APP_HOME;
+    autoSwitched = false;
+    savePrefs();
+    dirty = true;
+  }
+  bool pcGone = companionSeen && (media.lastUpdate ? now - media.lastUpdate > PC_SLEEP_MS : now > PC_BOOT_GRACE_MS);
+  if (power == AWAKE && pcGone && !busy) {
+    app = APP_HOME;
     sleepScreen(ASLEEP_AUTO);
   }
 

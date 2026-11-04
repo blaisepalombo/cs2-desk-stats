@@ -4,24 +4,37 @@
 // Muted app colors; the running app's tile gets its color as the outline
 const uint16_t C_APP_CS2   = RGB(212, 162, 95);
 const uint16_t C_APP_MEDIA = RGB(134, 184, 154);
+const uint16_t C_APP_HOME  = RGB(158, 171, 182);
 const uint16_t C_APP_SET   = RGB(154, 163, 173);
 const uint16_t C_SOON      = RGB(92, 97, 104);   // dim gray for off states and separators
 
 const int TILE_X[3] = {16, 114, 212};
 const int TILE_Y[2] = {52, 144};
 const int TILE_W = 92, TILE_H = 84;
-enum Tile { TILE_CS2, TILE_MEDIA, TILE_FREE1, TILE_SETTINGS, TILE_FREE2, TILE_FREE3 };
+enum Tile { TILE_CS2, TILE_MEDIA, TILE_HOME, TILE_SETTINGS, TILE_FREE2, TILE_FREE3 };
 
 const int SLEEP_CHOICES[5] = {2, 5, 10, 30, 0};  // minutes, 0 = never
 
 void loadPrefs() {
   prefs.begin("deskstats", true);
-  app          = (App)prefs.getUChar("app", APP_CS2);
+  app          = (App)prefs.getUChar("app", APP_HOME);
+  bool homeV1  = prefs.getBool("homev1", false);
   autoSwitch   = prefs.getBool("auto", false);
   sleepMinutes = prefs.getUChar("sleep", 5);
   authToken    = prefs.getString("token", "");
   goodIp       = prefs.getString("goodip", "");
+  companionSeen = prefs.getBool("pcseen", false);
   prefs.end();
+
+  // One-time migration: existing devices were saved on CS2 or Media before
+  // Home existed. Start this release on Home, then respect later app choices.
+  if (!homeV1) {
+    app = APP_HOME;
+    prefs.begin("deskstats", false);
+    prefs.putUChar("app", app);
+    prefs.putBool("homev1", true);
+    prefs.end();
+  }
 
   if (authToken.length() < 16) {  // first boot: make this device's own key
     authToken = makeToken();
@@ -90,6 +103,17 @@ void iconAppSettings(TFT_eSPI* g, int cx, int cy, uint16_t c) {
   }
 }
 
+void iconAppHome(TFT_eSPI* g, int cx, int cy, uint16_t c) {
+  line2(g, cx - 14, cy, cx, cy - 13, c);
+  line2(g, cx, cy - 13, cx + 14, cy, c);
+  line2(g, cx - 11, cy - 3, cx - 11, cy + 14, c);
+  line2(g, cx + 11, cy - 3, cx + 11, cy + 14, c);
+  line2(g, cx - 11, cy + 14, cx + 11, cy + 14, c);
+  line2(g, cx - 4, cy + 14, cx - 4, cy + 4, c);
+  line2(g, cx - 4, cy + 4, cx + 4, cy + 4, c);
+  line2(g, cx + 4, cy + 4, cx + 4, cy + 14, c);
+}
+
 // ---- Picker ----
 void drawTileOutline(TFT_eSPI* g, int x, int y, uint16_t c) {
   g->fillSmoothRoundRect(x, y, TILE_W, TILE_H, 10, c, C_BG);
@@ -130,16 +154,20 @@ void drawPicker(TFT_eSPI* g) {
         drawTileOutline(g, x, y, C_OUTLINE);
         iconAppSettings(g, cx, cy, C_APP_SET);
         break;
+      case TILE_HOME:
+        drawTileOutline(g, x, y, app == APP_HOME ? C_APP_HOME : C_OUTLINE);
+        iconAppHome(g, cx, cy, C_APP_HOME);
+        break;
       default:
         drawTileDashed(g, x, y);
         break;
     }
   }
 
-  const int named[3] = {TILE_CS2, TILE_MEDIA, TILE_SETTINGS};
-  const char* names[3] = {"CS2", "MEDIA", "SETTINGS"};
+  const int named[4] = {TILE_CS2, TILE_MEDIA, TILE_HOME, TILE_SETTINGS};
+  const char* names[4] = {"CS2", "MEDIA", "HOME", "SETTINGS"};
   useFont(g, FONT_BOLD13);
-  for (int i = 0; i < 3; i++) {
+  for (int i = 0; i < 4; i++) {
     int t = named[i];
     drawCentered(g, names[i], TILE_X[t % 3] + TILE_W / 2, TILE_Y[t / 3] + 70, C_TEXT, C_BG, 2);
   }
@@ -151,6 +179,7 @@ void onPickerTap(int x, int y) {
     if (x < tx || x >= tx + TILE_W || y < ty || y >= ty + TILE_H) continue;
     if (t == TILE_CS2)      setApp(APP_CS2);
     if (t == TILE_MEDIA)    setApp(APP_MEDIA);
+    if (t == TILE_HOME)     setApp(APP_HOME);
     if (t == TILE_SETTINGS) { screen = SCR_SETTINGS; dirty = true; }
     return;  // free slots do nothing yet
   }
@@ -178,11 +207,11 @@ void drawSettings(TFT_eSPI* g) {
 
   useFont(g, FONT_BOLD13);
   drawText(g, "AUTO-SWITCH", 16, 72, C_TEXT, C_BG, 2);
-  drawText(g, "SCREEN SLEEP", 16, 128, C_TEXT, C_BG, 2);
+  drawText(g, "IDLE HOME", 16, 128, C_TEXT, C_BG, 2);
   drawRight(g, sleepLabel(), 304, 136, C_TEXT, C_BG, 2);
   useFont(g, FONT_LABEL);
   drawText(g, "GAME DURING MATCHES · BACK AFTER", 16, 88, C_DIM, C_BG, 1.5f);
-  drawText(g, "TURN OFF WHEN IDLE · TAP TO CHANGE", 16, 144, C_DIM, C_BG, 1.5f);
+  drawText(g, "RETURN HOME WHEN IDLE · TAP TO CHANGE", 16, 144, C_DIM, C_BG, 1.5f);
   drawToggle(g, 263, 66, autoSwitch);
 
   g->fillRect(16, 104, 288, 1, C_LINE);
