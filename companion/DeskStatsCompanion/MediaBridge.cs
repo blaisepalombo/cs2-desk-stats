@@ -37,6 +37,7 @@ public sealed class MediaBridge
     int failures;
 
     public Device? Device { get; private set; }
+    public Cs2Config.Result? Cs2Status { get; private set; }
     public WeatherService Weather { get; } = new();
     public string NowPlaying { get; private set; } = "Nothing playing";
     public event Action? StatusChanged;
@@ -74,8 +75,10 @@ public sealed class MediaBridge
     void UpdateCs2Config(Device device)
     {
         var result = Cs2Config.Ensure(device);
+        Cs2Status = result;
         Log.Write($"CS2 config: {result}");
         if (result == Cs2Config.Result.Written && Cs2Config.Cs2Running()) RestartCs2Needed?.Invoke();
+        StatusChanged?.Invoke();
     }
 
     // Wakes the report loop right away instead of waiting for the next heartbeat

@@ -8,10 +8,13 @@
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <AssemblyName>DeskStatsCompanion</AssemblyName>
+    <AssemblyName>deskpec</AssemblyName>
     <RootNamespace>DeskStatsCompanion</RootNamespace>
-    <Product>Desk Stats Companion</Product>
-    <Version>0.1.0</Version>
+    <Product>deskpec</Product>
+    <Description>Windows companion for the deskpec desk display</Description>
+    <Company>deskpec</Company>
+    <Version>0.2.0</Version>
+    <ApplicationIcon>deskpec.ico</ApplicationIcon>
   </PropertyGroup>
 
 </Project>

@@ -15,3 +15,5 @@ previews/
 # Companion build output
 companion/**/bin/
 companion/**/obj/
+companion/publish/
+companion/installer/output/

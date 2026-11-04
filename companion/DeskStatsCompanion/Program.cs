@@ -8,10 +8,13 @@ static class Program
     static void Main()
     {
         // Only one copy at a time
-        using var mutex = new Mutex(true, "DeskStatsCompanion.SingleInstance", out bool first);
+        using var mutex = new Mutex(true, "deskpec.Companion.SingleInstance", out bool first);
         if (!first) return;
 
         ApplicationConfiguration.Initialize();
+        // Preserve the user's choice while repairing paths left by an older,
+        // portable, preview, or relocated copy of the companion.
+        if (StartupManager.IsEnabled()) StartupManager.SetEnabled(true);
         Application.Run(new TrayContext());
     }
 }

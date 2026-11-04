@@ -1,6 +1,5 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
-using Microsoft.Win32;
 using Windows.Devices.Geolocation;
 
 namespace DeskStatsCompanion;
@@ -14,9 +13,6 @@ sealed class StayOpenMenuItem(string text) : ToolStripMenuItem(text)
 // The tray icon and its menu. Everything else happens in MediaBridge.
 public sealed class TrayContext : ApplicationContext
 {
-    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    const string RunName = "DeskStatsCompanion";
-
     readonly NotifyIcon tray;
     readonly ToolStripMenuItem deviceItem = new("Looking for the desk display...") { Enabled = false };
     readonly ToolStripMenuItem playingItem = new("Nothing playing") { Enabled = false };
@@ -37,7 +33,7 @@ public sealed class TrayContext : ApplicationContext
         ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         startupItem.Click += (_, _) =>
         {
-            SetStartWithWindows(!StartsWithWindows());
+            StartupManager.SetEnabled(!StartupManager.IsEnabled());
             UpdateMenuChecks();
         };
         startupItem.MouseDown += (_, _) => keepMenuOpen = true;
@@ -71,7 +67,7 @@ public sealed class TrayContext : ApplicationContext
         menu.Items.Add(startupItem);
         menu.Items.Add(findItem);
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Exit deskpec", null, (_, _) => ExitThread());
+        menu.Items.Add("Exit deskpec", null, (_, _) => ConfirmExit());
 
         tray = new NotifyIcon
         {
@@ -91,6 +87,7 @@ public sealed class TrayContext : ApplicationContext
             catch (OperationCanceledException) { }
             catch (Exception e) { Log.Write($"Bridge stopped: {e}"); }
         });
+        if (!AppSettings.FirstRunComplete) new FirstRunForm(bridge).Show();
     }
 
     void UpdateStatus()
@@ -110,7 +107,7 @@ public sealed class TrayContext : ApplicationContext
         setupWeatherItem.Image = bridge.Weather.HasLocation ? checkImage : null;
         weatherToggleItem.Visible = bridge.Weather.HasLocation;
         weatherToggleItem.Image = bridge.Weather.Enabled ? checkImage : null;
-        startupItem.Image = StartsWithWindows() ? checkImage : null;
+        startupItem.Image = StartupManager.IsEnabled() ? checkImage : null;
     }
 
     static string Shorten(string s, int max) => s.Length <= max ? s : s[..(max - 3)] + "...";
@@ -119,7 +116,8 @@ public sealed class TrayContext : ApplicationContext
     {
         var answer = MessageBox.Show(
             "deskpec will ask Windows for your approximate location once so it can request local weather. " +
-            "Only coordinates rounded to about 1 km are saved, and they stay on this PC except for weather requests to the National Weather Service.\n\nContinue?",
+            "Only coordinates rounded to about 1 km are saved, and they stay on this PC except for weather requests to the National Weather Service. " +
+            "Windows may show its own permission prompt.\n\nContinue?",
             "Set up deskpec weather", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
         if (answer != DialogResult.Yes) return;
 
@@ -151,17 +149,14 @@ public sealed class TrayContext : ApplicationContext
         finally { setupWeatherItem.Enabled = true; }
     }
 
-    static bool StartsWithWindows()
+    void ConfirmExit()
     {
-        using var key = Registry.CurrentUser.OpenSubKey(RunKey);
-        return key?.GetValue(RunName) != null;
-    }
-
-    static void SetStartWithWindows(bool on)
-    {
-        using var key = Registry.CurrentUser.CreateSubKey(RunKey);
-        if (on) key.SetValue(RunName, $"\"{Application.ExecutablePath}\"");
-        else key.DeleteValue(RunName, false);
+        var answer = MessageBox.Show(
+            "Media, weather, and automatic CS2 setup will stop until you reopen deskpec.\n\n" +
+            "To reopen it, search for deskpec in Windows.",
+            "Exit deskpec?", MessageBoxButtons.YesNo, MessageBoxIcon.Information,
+            MessageBoxDefaultButton.Button2);
+        if (answer == DialogResult.Yes) ExitThread();
     }
 
     static Image MakeCheckImage()
