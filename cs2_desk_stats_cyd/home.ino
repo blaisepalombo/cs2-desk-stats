@@ -59,7 +59,7 @@ String deskDateLong() {
 }
 
 void drawSmallClock(TFT_eSPI* g, int baseline = 25) {
-  useFont(g, FONT_BOLD13);
+  useFont(g, FONT_CLOCK);
   drawCentered(g, deskTime(true), W / 2, baseline, C_TEXT, C_BG);
 }
 

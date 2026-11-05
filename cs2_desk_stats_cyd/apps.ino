@@ -3,7 +3,7 @@
 
 // Muted app colors; the running app's tile gets its color as the outline
 const uint16_t C_APP_CS2   = RGB(212, 162, 95);
-const uint16_t C_APP_MEDIA = RGB(134, 184, 154);
+const uint16_t C_APP_MEDIA = RGB(137, 172, 151); // calmer sage; less neon on the TN panel
 const uint16_t C_APP_HOME  = RGB(158, 171, 182);
 const uint16_t C_APP_SET   = RGB(154, 163, 173);
 const uint16_t C_SOON      = RGB(92, 97, 104);   // dim gray for off states and separators

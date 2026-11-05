@@ -19,8 +19,10 @@ bool     artValid = false;
 uint8_t  artChunks = 0;                 // bit per chunk received for the current song
 String   trackKey = "";                 // title + artist; art is dropped when it changes
 
-const uint16_t C_ARTIST  = RGB(185, 189, 195);
-const uint16_t C_ARTBOX  = RGB(28, 32, 38);
+const uint16_t C_ARTIST     = RGB(190, 190, 182); // warm secondary text
+const uint16_t C_MEDIA_DIM  = RGB(126, 133, 129); // neutral gray-green
+const uint16_t C_MEDIA_LINE = RGB(38, 44, 41);
+const uint16_t C_ARTBOX     = RGB(24, 29, 27);
 const uint32_t TAP_TRUST_MS = 2000;  // after a play/pause tap, ignore reports that still say the old state
 uint32_t mediaTapAt = 0;
 
@@ -233,17 +235,17 @@ void drawMedia(TFT_eSPI* g) {
   useFont(g, FONT_ARTIST);
   drawText(g, ellipsize(g, media.artist, TW), TX, n > 1 ? 118 : 111, C_ARTIST, C_BG);
   useFont(g, FONT_ALBUM);
-  drawText(g, ellipsize(g, media.album, TW), TX, 146, C_DIM, C_BG);
+  drawText(g, ellipsize(g, media.album, TW), TX, 146, C_MEDIA_DIM, C_BG);
 
   // Progress bar and times
   uint32_t pos = mediaPosition();
   int fill = media.durMs ? (int)((uint64_t)288 * pos / media.durMs) : 0;
-  g->fillSmoothRoundRect(16, 166, 288, 4, 2, C_LINE, C_BG);
-  if (fill >= 4) g->fillSmoothRoundRect(16, 166, fill, 4, 2, C_APP_MEDIA, C_LINE);
+  g->fillSmoothRoundRect(16, 166, 288, 4, 2, C_MEDIA_LINE, C_BG);
+  if (fill >= 4) g->fillSmoothRoundRect(16, 166, fill, 4, 2, C_APP_MEDIA, C_MEDIA_LINE);
   g->fillSmoothCircle(16 + fill, 168, 4, C_TEXT, C_BG);
   useFont(g, FONT_LABEL);
-  drawText(g, clockTime(pos), 16, 184, C_DIM, C_BG, 1);
-  drawRight(g, clockTime(media.durMs), 304, 184, C_DIM, C_BG, 1);
+  drawText(g, clockTime(pos), 16, 184, C_MEDIA_DIM, C_BG, 1);
+  drawRight(g, clockTime(media.durMs), 304, 184, C_MEDIA_DIM, C_BG, 1);
 
   // Controls: previous, play/pause, next
   line2(g, 90, 201, 90, 219, C_TEXT);

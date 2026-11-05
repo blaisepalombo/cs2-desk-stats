@@ -29,6 +29,7 @@ FONTS = [
     ("FONT_SMALL",     SEMI, 11,  UPPER + DIGITS + " /.-:·°"),
     ("FONT_SMALL_B",   BOLD, 11,  UPPER + DIGITS + " "),
     ("FONT_BOLD13",    BOLD, 13,  UPPER + DIGITS + " :-/."),
+    ("FONT_CLOCK",     BOLD, 18,  DIGITS + " AMP:-"),
     ("FONT_FORECAST",  SEMI, 10,  "HL" + DIGITS + " °·-"),
     ("FONT_AMPM",      BOLD, 20,  "AMP"),
     ("FONT_WEATHER",   BOLD, 36,  DIGITS + "-°"),
