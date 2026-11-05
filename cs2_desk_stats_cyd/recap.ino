@@ -51,7 +51,8 @@ void drawRecap(TFT_eSPI* g) {
     bool t = s.team == "T";
     int mine = t ? s.tScore : s.ctScore, theirs = t ? s.ctScore : s.tScore;
     String word = mine > theirs ? "WIN" : (mine < theirs ? "LOSS" : "TIE");
-    uint16_t wordColor = mine > theirs ? C_KILL : (mine < theirs ? C_DEATH : C_DIM);
+    uint16_t wordColor = mine > theirs ? C_KILL :
+                         (mine < theirs ? (uiTheme == THEME_DASH90 ? C_AMBER : C_DEATH) : C_DIM);
     String a = String(mine), b = " : ", c = String(theirs);
     const float gap = 22;
     useFont(g, FONT_RESULT);

@@ -9,7 +9,7 @@ namespace DeskStatsCompanion;
 
 public record DeviceRuntimeStatus(
     string Version, string Name, string App, bool AutoSwitch, int SleepMinutes,
-    string? IdleAction, string Power, bool MediaConnected);
+    string? IdleAction, string? Theme, string Power, bool MediaConnected);
 
 // Reads Windows' media session (the same info as the volume pop-up) and keeps the
 // device in sync:
@@ -31,13 +31,20 @@ public sealed class MediaBridge
 
     readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(3) };
     readonly SemaphoreSlim changed = new(0, 1);  // released by Windows media events
+    readonly SemaphoreSlim artReady = new(0, 1); // latest cover waits here without blocking song updates
+    readonly object artLock = new();
     GlobalSystemMediaTransportControlsSessionManager? manager;
     GlobalSystemMediaTransportControlsSession? watched;
     string artTrack = "";              // song the art belongs to (title|artist)
+    string artTheme = "classic";       // cover pixels differ in the phosphor theme
     DateTime artTrackSince;
     ulong lastArtHash;                 // fingerprint of the art the device has; 0 = none yet
+    ulong queuedArtHash;               // fingerprint already waiting/uploading
+    (byte[] Pixels, string Track, ulong Hash, long Revision)? pendingArt;
+    long artRevision;
     int propsChanged;                  // 1 when Windows said the song info changed
     (string Title, string Artist, string Album) lastSong = ("", "", "");
+    (bool Playing, long Position, long Duration) lastPlayback;
     DateTime lastSongAt;
     int failures;
 
@@ -70,13 +77,15 @@ public sealed class MediaBridge
                 failures = 0;
                 artTrack = "";
                 lastArtHash = 0;
+                queuedArtHash = 0;
+                Interlocked.Increment(ref artRevision); // cancel an upload aimed at the old device
                 StatusChanged?.Invoke();
                 if (Device == null) { await Task.Delay(TimeSpan.FromSeconds(10), ct); continue; }
                 UpdateCs2Config(Device);
                 await RefreshDeviceStatusAsync(ct);
             }
 
-            await Task.WhenAll(ReportLoopAsync(ct), CommandLoopAsync(ct));
+            await Task.WhenAll(ReportLoopAsync(ct), CommandLoopAsync(ct), ArtLoopAsync(ct));
             Device = null;  // lost the device; look for it again
             DeviceStatus = null;
             StatusChanged?.Invoke();
@@ -146,10 +155,11 @@ public sealed class MediaBridge
         }
     }
 
-    public async Task<bool> SetDeviceSettingsAsync(bool autoSwitch, int sleepMinutes, string idleAction, CancellationToken ct)
+    public async Task<bool> SetDeviceSettingsAsync(bool autoSwitch, int sleepMinutes, string idleAction,
+        string theme, CancellationToken ct)
     {
         if (Device == null) return false;
-        var body = new { token = Device.Token, autoSwitch, sleepMinutes, idleAction };
+        var body = new { token = Device.Token, autoSwitch, sleepMinutes, idleAction, theme };
         var json = new StringContent(System.Text.Json.JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
         try
         {
@@ -160,6 +170,7 @@ public sealed class MediaBridge
                 return false;
             }
             await RefreshDeviceStatusAsync(ct);
+            Signal();
             return true;
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
@@ -256,12 +267,14 @@ public sealed class MediaBridge
         if (title.Length > 0)
         {
             lastSong = (title, artist, album);
+            lastPlayback = (playing, position, duration);
             lastSongAt = DateTime.Now;
         }
         else if (lastSong.Title.Length > 0 && DateTime.Now - lastSongAt < HoldBlank)
         {
             Log.Write($"Blank gap ({(session == null ? "no session" : "no title")}), holding \"{lastSong.Title}\"");
             (title, artist, album) = lastSong;
+            (playing, position, duration) = lastPlayback;
             props = null;  // no art from a blank moment
         }
 
@@ -313,16 +326,67 @@ public sealed class MediaBridge
         // the first seconds of a song, since browsers swap their icon for the real cover
         // a moment later. Only send it when the pixels actually differ.
         string artKey = title + "|" + artist;
-        if (artKey != artTrack) { artTrack = artKey; artTrackSince = DateTime.Now; lastArtHash = 0; }
+        if (artKey != artTrack)
+        {
+            artTrack = artKey;
+            artTrackSince = DateTime.Now;
+            lastArtHash = 0;
+            queuedArtHash = 0;
+            Interlocked.Increment(ref artRevision); // stop any remaining chunks for the previous song
+        }
+        string currentArtTheme = DeviceStatus?.Theme == "dashboard90" ? "dashboard90" : "classic";
+        if (currentArtTheme != artTheme)
+        {
+            artTheme = currentArtTheme;
+            lastArtHash = 0;
+            queuedArtHash = 0;
+            Interlocked.Increment(ref artRevision);
+        }
         bool propsEvent = Interlocked.Exchange(ref propsChanged, 0) == 1;
         bool settling = DateTime.Now - artTrackSince < ArtSettleWindow;
         if (title.Length > 0 && props?.Thumbnail != null &&
             (deviceNeedsArt || propsEvent || settling || lastArtHash == 0))
         {
-            byte[]? pixels = await ArtAsync(props.Thumbnail);
+            byte[]? pixels = await ArtAsync(props.Thumbnail, artTheme == "dashboard90");
             ulong hash = pixels == null ? 0 : Fingerprint(pixels);
-            if (pixels != null && (deviceNeedsArt || hash != lastArtHash) && await SendArtAsync(pixels, ct))
-                lastArtHash = hash;
+            if (pixels != null && hash != lastArtHash && hash != queuedArtHash)
+                QueueArt(pixels, artKey, hash);
+        }
+    }
+
+    // Cover transfer takes six HTTP requests on the ESP32. Keep it off the report
+    // loop so a new title/playback event reaches the display immediately even while
+    // the previous cover is still in flight.
+    void QueueArt(byte[] pixels, string track, ulong hash)
+    {
+        long revision = Interlocked.Increment(ref artRevision);
+        lock (artLock) pendingArt = (pixels, track, hash, revision);
+        queuedArtHash = hash;
+        try { artReady.Release(); }
+        catch (SemaphoreFullException) { }
+    }
+
+    async Task ArtLoopAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested && !Lost)
+        {
+            try { await artReady.WaitAsync(TimeSpan.FromSeconds(1), ct); }
+            catch (OperationCanceledException) { break; }
+
+            (byte[] Pixels, string Track, ulong Hash, long Revision)? work;
+            lock (artLock) { work = pendingArt; pendingArt = null; }
+            if (work == null) continue;
+
+            bool ok = false;
+            try { ok = await SendArtAsync(work.Value.Pixels, work.Value.Track, work.Value.Revision, ct); }
+            catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+            {
+                Log.Write($"Art upload paused: {e.Message}");
+            }
+
+            if (work.Value.Revision != Volatile.Read(ref artRevision)) continue;
+            if (ok) lastArtHash = work.Value.Hash;
+            else queuedArtHash = 0; // let the next heartbeat retry the same cover
         }
     }
 
@@ -335,15 +399,17 @@ public sealed class MediaBridge
     }
 
     // Sends the art 20 rows at a time; one big upload is more memory than the device can spare
-    async Task<bool> SendArtAsync(byte[] pixels, CancellationToken ct)
+    async Task<bool> SendArtAsync(byte[] pixels, string track, long revision, CancellationToken ct)
     {
         const int rowsPerChunk = 20, bytesPerRow = ArtSize * 2;
         for (int row = 0; row < ArtSize; row += rowsPerChunk)
         {
+            if (revision != Volatile.Read(ref artRevision)) return false;
             string b64 = Convert.ToBase64String(pixels, row * bytesPerRow, rowsPerChunk * bytesPerRow);
             var content = new StringContent(b64, Encoding.ASCII, "text/plain");
             var res = await http.PostAsync(
-                $"{Device!.BaseUrl}/media/art?token={Uri.EscapeDataString(Device.Token)}&row={row}", content, ct);
+                $"{Device!.BaseUrl}/media/art?token={Uri.EscapeDataString(Device.Token)}&row={row}&track={Uri.EscapeDataString(track)}",
+                content, ct);
             if (!res.IsSuccessStatusCode)
             {
                 Log.Write($"Art row {row} answered {(int)res.StatusCode}");
@@ -365,7 +431,7 @@ public sealed class MediaBridge
 
     // Center-crops the thumbnail to a square, scales it to 120x120 and packs it as
     // little-endian RGB565, the display's own pixel format.
-    static async Task<byte[]?> ArtAsync(Windows.Storage.Streams.IRandomAccessStreamReference thumb)
+    static async Task<byte[]?> ArtAsync(Windows.Storage.Streams.IRandomAccessStreamReference thumb, bool phosphor)
     {
         try
         {
@@ -393,6 +459,11 @@ public sealed class MediaBridge
             for (int x = 0; x < ArtSize; x++)
             {
                 var c = art.GetPixel(x, y);
+                if (phosphor)
+                {
+                    int luma = (c.R * 54 + c.G * 183 + c.B * 19) >> 8;
+                    c = Color.FromArgb(c.A, luma * 53 / 255, luma, luma * 98 / 255);
+                }
                 ushort rgb565 = (ushort)(((c.R & 0xF8) << 8) | ((c.G & 0xFC) << 3) | (c.B >> 3));
                 int i = (y * ArtSize + x) * 2;
                 bytes[i] = (byte)(rgb565 & 0xFF);

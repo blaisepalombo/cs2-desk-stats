@@ -52,7 +52,7 @@
 #include "weather_icons.h"
 
 // ------------------------- Settings -------------------------
-const char*    FW_VERSION      = "1.18";           // shown on /status
+const char*    FW_VERSION      = "1.19";           // shown on /status
 const char*    SETUP_AP_NAME   = "deskpec-setup"; // Wi-Fi network the device makes on first boot
 String         authToken;                         // per-device key made on first boot (setup.ino); must match the .cfg
 const uint16_t GSI_PORT        = 3000;            // must match the .cfg file
@@ -97,21 +97,10 @@ const int      STREAK_STEP     = 5;     // show a streak screen every 5 kills wi
 // ------------------------- Colors (RGB565) -------------------------
 // Muted palette on true black (the TN panel keeps black black at any angle)
 #define RGB(r, g, b) (uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3))
-const uint16_t C_BG       = RGB(0, 0, 0);
-const uint16_t C_TEXT     = RGB(236, 233, 228);
-const uint16_t C_DIM      = RGB(139, 144, 151);
-const uint16_t C_LINE     = RGB(42, 46, 52);
-const uint16_t C_KILL     = RGB(140, 192, 143);
-const uint16_t C_KILL_HI  = RGB(196, 236, 198);
-const uint16_t C_DEATH    = RGB(224, 127, 112);
-const uint16_t C_DEATH_HI = RGB(255, 179, 168);
-const uint16_t C_CT       = RGB(138, 164, 200);
-const uint16_t C_T        = RGB(217, 164, 95);
-const uint16_t C_AMBER    = RGB(217, 178, 106);
-const uint16_t C_GOLD     = RGB(232, 195, 111);
-const uint16_t C_STREAKBG = RGB(61, 44, 23);
-const uint16_t C_STREAKTX = RGB(224, 185, 122);
-const uint16_t C_RAY      = RGB(255, 200, 60);  // flashbang burst
+uint16_t C_BG, C_TEXT, C_DIM, C_LINE, C_KILL, C_KILL_HI, C_DEATH, C_DEATH_HI;
+uint16_t C_CT, C_T, C_AMBER, C_GOLD, C_STREAKBG, C_STREAKTX, C_RAY;
+uint16_t C_OUTLINE, C_APP_CS2, C_APP_MEDIA, C_APP_HOME, C_APP_SET, C_SOON;
+uint16_t C_WEATHER, C_ARTIST, C_MEDIA_DIM, C_MEDIA_LINE, C_ARTBOX;
 
 const int W = 320;
 const int H = 240;
@@ -133,6 +122,7 @@ enum View       { VIEW_FULL, VIEW_BIG };
 enum Power      { AWAKE, ASLEEP_AUTO, ASLEEP_MANUAL };
 enum Takeover   { TO_NONE, TO_ACE, TO_STREAK, TO_MVP };
 enum App        { APP_CS2 = 0, APP_MEDIA = 1, APP_HOME = 2 };
+enum UiTheme    { THEME_CLASSIC = 0, THEME_DASH90 = 1 };
 enum Screen     { SCR_APP, SCR_PICKER, SCR_SETTINGS };   // the running app, or a system screen on top
 enum Action     { ACT_VIEW, ACT_APPS, ACT_OFF, ACT_CLOSE };
 enum BootScreen { BOOT_CONNECTING, BOOT_SETUP, BOOT_FAILED };
@@ -195,6 +185,7 @@ Screen   screen = SCR_APP;
 bool     autoSwitch = false;   // follow an active game or playing media, then go back afterwards
 int      sleepMinutes = 5;     // 0 = never
 bool     idleScreenOff = false; // false = return Home, true = turn the display off
+UiTheme  uiTheme = THEME_CLASSIC;
 App      returnApp = APP_HOME; // where auto-switch goes back to
 bool     autoSwitched = false;
 bool     wasMediaActive = false;
@@ -300,7 +291,8 @@ void detectEvents() {
 
   if (prevDeaths >= 0 && s.deaths > prevDeaths) {
     s.streak = 0;
-    edgeFlash(C_DEATH, DEATH_FLASH_MS, 1, true, false, false);
+    edgeFlash(uiTheme == THEME_DASH90 ? C_AMBER : C_DEATH,
+              DEATH_FLASH_MS, 1, true, false, false);
   }
 
   if (prevKills >= 0 && s.kills > prevKills) {
@@ -453,6 +445,7 @@ void handleStatus() {
   out["autoSwitch"] = autoSwitch;
   out["sleepMinutes"] = sleepMinutes;
   out["idleAction"] = idleScreenOff ? "off" : "home";
+  out["theme"]      = uiTheme == THEME_DASH90 ? "dashboard90" : "classic";
   out["mediaConnected"] = mediaConnected();
   out["mediaPlaying"] = media.playing;
   out["mediaTitle"] = media.title;
@@ -491,6 +484,16 @@ void handleDeviceSettings() {
     }
     idleScreenOff = requested == "off";
   }
+  if (!doc["theme"].isNull()) {
+    String requested = doc["theme"].as<String>();
+    if (requested != "classic" && requested != "dashboard90") {
+      server.send(400, "text/plain", "bad theme");
+      return;
+    }
+    uiTheme = requested == "dashboard90" ? THEME_DASH90 : THEME_CLASSIC;
+    applyUiTheme();
+    edgeColor = C_KILL;
+  }
   savePrefs();
   dirty = true;
   server.send(200, "application/json", "{\"ok\":true}");
@@ -499,7 +502,23 @@ void handleDeviceSettings() {
 // ------------------------- Smooth text -------------------------
 // Barlow Condensed fonts from fonts.h, drawn glyph by glyph so we get
 // letter spacing and can center text by its visible ink, not its box.
+const uint8_t* activeUiFont(const uint8_t* font) {
+  if (uiTheme != THEME_DASH90 || !font) return font;
+  if (font == FONT_HERO) return Q_HERO;
+  if (font == FONT_HOME) return Q_HOME;
+  if (font == FONT_VALUE) return Q_VALUE;
+  if (font == FONT_WEATHER) return Q_WEATHER;
+  if (font == FONT_TAKE) return Q_TAKE;
+  if (font == FONT_RESULT) return Q_RESULT;
+  if (font == FONT_ACE) return Q_ACE;
+  if (font == FONT_TAKELABEL || font == FONT_TITLE || font == FONT_AMPM) return Q_TAKELABEL;
+  if (font == FONT_SMALL_B || font == FONT_BOLD13 || font == FONT_CLOCK ||
+      font == FONT_CAPTION || font == FONT_ARTIST) return Q_UI_BOLD;
+  return Q_UI10;
+}
+
 void useFont(TFT_eSPI* g, const uint8_t* font) {
+  font = activeUiFont(font);
   if (loadedFont == font) return;
   if (loadedFont) g->unloadFont();
   if (font) g->loadFont(font);
@@ -514,7 +533,39 @@ uint16_t nextCode(const String& t, unsigned& i) {
   return '?';
 }
 
+// Compact media fonts keep ASCII only. Preserve readable accented song and
+// artist names by folding Latin-1 letters to their base glyph at render time.
+uint16_t baseLatin(uint16_t c) {
+  if (c >= 0xC0 && c <= 0xC5) return 'A';
+  if (c == 0xC6) return 'A';
+  if (c == 0xC7) return 'C';
+  if (c >= 0xC8 && c <= 0xCB) return 'E';
+  if (c >= 0xCC && c <= 0xCF) return 'I';
+  if (c == 0xD1) return 'N';
+  if ((c >= 0xD2 && c <= 0xD6) || c == 0xD8) return 'O';
+  if (c >= 0xD9 && c <= 0xDC) return 'U';
+  if (c == 0xDD) return 'Y';
+  if (c >= 0xE0 && c <= 0xE5) return 'a';
+  if (c == 0xE6) return 'a';
+  if (c == 0xE7) return 'c';
+  if (c >= 0xE8 && c <= 0xEB) return 'e';
+  if (c >= 0xEC && c <= 0xEF) return 'i';
+  if (c == 0xF1) return 'n';
+  if ((c >= 0xF2 && c <= 0xF6) || c == 0xF8) return 'o';
+  if (c >= 0xF9 && c <= 0xFC) return 'u';
+  if (c == 0xFD || c == 0xFF) return 'y';
+  if (c == 0xDF) return 's';
+  return c;
+}
+
+uint16_t availableCode(TFT_eSPI* g, uint16_t code) {
+  uint16_t gi;
+  if (g->getUnicodeIndex(code, &gi)) return code;
+  return baseLatin(code);
+}
+
 float advanceOf(TFT_eSPI* g, uint16_t code) {
+  code = availableCode(g, code);
   uint16_t gi;
   if (g->getUnicodeIndex(code, &gi)) return g->gxAdvance[gi];
   return g->gFont.spaceWidth;
@@ -534,6 +585,7 @@ void inkBounds(TFT_eSPI* g, const String& t, float spacing, float& left, float& 
   left = 1e6; right = -1e6;
   for (unsigned i = 0; i < t.length();) {
     uint16_t code = nextCode(t, i);
+    code = availableCode(g, code);
     uint16_t gi;
     if (code != ' ' && g->getUnicodeIndex(code, &gi) && g->gWidth[gi] > 0) {
       left  = min(left, pen + g->gdX[gi]);
@@ -550,6 +602,7 @@ float drawText(TFT_eSPI* g, const String& t, float x, int y, uint16_t fg, uint16
   int top = y - g->gFont.maxAscent;
   for (unsigned i = 0; i < t.length();) {
     uint16_t code = nextCode(t, i);
+    code = availableCode(g, code);
     uint16_t gi;
     if (code != ' ' && g->getUnicodeIndex(code, &gi)) {
       g->setCursor(lroundf(x), top);
@@ -729,8 +782,30 @@ void drawFlashed(TFT_eSPI* g) {
 }
 
 // ACE: gold "ACE", five skulls for the whole enemy team, round caption
+void fillStar(TFT_eSPI* g, float cx, float cy, float outer, float inner, uint16_t color) {
+  float px[10], py[10];
+  for (int i = 0; i < 10; i++) {
+    float a = (-90 + i * 36) * DEG_TO_RAD, r = (i % 2) ? inner : outer;
+    px[i] = cx + cosf(a) * r;
+    py[i] = cy + sinf(a) * r;
+  }
+  for (int i = 0; i < 10; i++) {
+    int j = (i + 1) % 10;
+    g->fillTriangle(lroundf(cx), lroundf(cy), lroundf(px[i]), lroundf(py[i]),
+                    lroundf(px[j]), lroundf(py[j]), color);
+  }
+}
+
 void drawAce(TFT_eSPI* g) {
   g->fillRect(0, 0, W, H, C_BG);
+  if (uiTheme == THEME_DASH90) {
+    useFont(g, FONT_ACE);
+    drawCentered(g, "ACE", W / 2, 112, C_GOLD, C_BG);
+    for (int i = 0; i < 5; i++) fillStar(g, 112 + i * 24, 140, 9, 4, C_GOLD);
+    useFont(g, FONT_CAPTION);
+    drawCentered(g, "5 KILLS Â· ROUND " + String(takeoverValue), W / 2, 176, C_DIM, C_BG, 2);
+    return;
+  }
   useFont(g, FONT_ACE);
   drawCentered(g, "ACE", W / 2, 132, C_GOLD, C_BG);
   const float k = 1.8f, size = 10 * k, gap = 8;
@@ -742,35 +817,25 @@ void drawAce(TFT_eSPI* g) {
 
 // Kill streak (deathmatch / arms race): big number on deep amber
 void drawStreak(TFT_eSPI* g) {
-  g->fillRect(0, 0, W, H, C_STREAKBG);
+  uint16_t bg = uiTheme == THEME_DASH90 ? C_BG : C_STREAKBG;
+  int shift = uiTheme == THEME_DASH90 ? -10 : 0;
+  g->fillRect(0, 0, W, H, bg);
   useFont(g, FONT_TAKE);
-  drawCentered(g, String(takeoverValue), W / 2, 138, C_TEXT, C_STREAKBG);
+  drawCentered(g, String(takeoverValue), W / 2, 138 + shift, C_TEXT, bg);
   useFont(g, FONT_TAKELABEL);
-  drawCentered(g, "KILL STREAK", W / 2, 174, C_STREAKTX, C_STREAKBG, 5);
+  drawCentered(g, "KILL STREAK", W / 2, 174 + shift, C_STREAKTX, bg, 5);
 }
 
 // Round MVP: gold star, then the round it was earned in
 void drawMvp(TFT_eSPI* g) {
   g->fillRect(0, 0, W, H, C_BG);
-  const float cx = W / 2, cy = 88, outer = 38, inner = 15;
-  float px[10], py[10];
-  for (int i = 0; i < 10; i++) {
-    float a = (-90 + i * 36) * DEG_TO_RAD, r = (i % 2) ? inner : outer;
-    px[i] = cx + cosf(a) * r;
-    py[i] = cy + sinf(a) * r;
-  }
-  for (int i = 0; i < 10; i++) {
-    int j = (i + 1) % 10;
-    g->fillTriangle(lroundf(cx), lroundf(cy), lroundf(px[i]), lroundf(py[i]), lroundf(px[j]), lroundf(py[j]), C_GOLD);
-  }
+  const float cx = W / 2, cy = uiTheme == THEME_DASH90 ? 82 : 88;
+  fillStar(g, cx, cy, 38, 15, C_GOLD);
   useFont(g, FONT_TAKELABEL);
-  drawCentered(g, "ROUND MVP", W / 2, 164, C_TEXT, C_BG, 5);
+  drawCentered(g, "ROUND MVP", W / 2, uiTheme == THEME_DASH90 ? 154 : 164, C_TEXT, C_BG, 5);
   useFont(g, FONT_CAPTION);
-  drawCentered(g, "ROUND " + String(takeoverValue), W / 2, 190, C_DIM, C_BG, 2);
+  drawCentered(g, "ROUND " + String(takeoverValue), W / 2, uiTheme == THEME_DASH90 ? 178 : 190, C_DIM, C_BG, 2);
 }
-
-// Outlines instead of filled gray: dark fills turn green on this panel at an angle.
-const uint16_t C_OUTLINE = RGB(58, 63, 71);
 
 void drawButton(TFT_eSPI* g, const Btn& b, const String& label, uint16_t color) {
   g->fillSmoothRoundRect(b.x, b.y, b.w, b.h, 10, C_OUTLINE, C_BG);
@@ -863,6 +928,7 @@ void drawHeroLabel(TFT_eSPI* g, int cx, int y, int icon, const String& text, uin
 }
 
 uint16_t healthColor(int hp) {
+  if (uiTheme == THEME_DASH90) return hp > 20 ? C_KILL : C_AMBER;
   return hp > 50 ? C_KILL : (hp > 20 ? C_AMBER : C_DEATH);
 }
 
@@ -981,6 +1047,7 @@ void drawFrame(TFT_eSPI* g) {
   } else {
     drawBigView(g);
   }
+
 }
 
 void render() {

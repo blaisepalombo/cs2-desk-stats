@@ -19,10 +19,6 @@ bool     artValid = false;
 uint8_t  artChunks = 0;                 // bit per chunk received for the current song
 String   trackKey = "";                 // title + artist; art is dropped when it changes
 
-const uint16_t C_ARTIST     = RGB(190, 190, 182); // warm secondary text
-const uint16_t C_MEDIA_DIM  = RGB(126, 133, 129); // neutral gray-green
-const uint16_t C_MEDIA_LINE = RGB(38, 44, 41);
-const uint16_t C_ARTBOX     = RGB(24, 29, 27);
 const uint32_t TAP_TRUST_MS = 2000;  // after a play/pause tap, ignore reports that still say the old state
 uint32_t mediaTapAt = 0;
 
@@ -97,6 +93,9 @@ void handleMediaPost() {
 
 void handleMediaArt() {
   if (server.arg("token") != authToken) { server.send(403, "text/plain", "bad token"); return; }
+  // A song can change while the companion is sending the six cover chunks.
+  // Reject leftovers from the old song instead of briefly assembling the wrong art.
+  if (server.arg("track") != trackKey) { server.send(409, "text/plain", "old track"); return; }
   int row = server.arg("row").toInt();
   if (row < 0 || row % ART_CHUNK_ROWS || row >= ART) { server.send(400, "text/plain", "bad row"); return; }
   if (!artBuf) artBuf = (uint16_t*)malloc(ART * ART * 2);
@@ -227,15 +226,21 @@ void drawMedia(TFT_eSPI* g) {
 
   // Four aligned baselines use the full art height without crowding either edge.
   const int TX = 136, TW = 168;
+  String title = media.title, artist = media.artist, album = media.album;
+  if (uiTheme == THEME_DASH90) {
+    title.toUpperCase();
+    artist.toUpperCase();
+    album.toUpperCase();
+  }
   String lines[2];
   useFont(g, FONT_TITLE);
-  int n = wrapText(g, media.title, TW, 2, lines);
+  int n = wrapText(g, title, TW, 2, lines);
   int y = n > 1 ? 66 : 72;
   for (int i = 0; i < n; i++) drawText(g, lines[i], TX, y + i * 24, C_TEXT, C_BG);
   useFont(g, FONT_ARTIST);
-  drawText(g, ellipsize(g, media.artist, TW), TX, n > 1 ? 118 : 111, C_ARTIST, C_BG);
+  drawText(g, ellipsize(g, artist, TW), TX, n > 1 ? 118 : 111, C_ARTIST, C_BG);
   useFont(g, FONT_ALBUM);
-  drawText(g, ellipsize(g, media.album, TW), TX, 146, C_MEDIA_DIM, C_BG);
+  drawText(g, ellipsize(g, album, TW), TX, 146, C_MEDIA_DIM, C_BG);
 
   // Progress bar and times
   uint32_t pos = mediaPosition();

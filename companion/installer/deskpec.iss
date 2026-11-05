@@ -1,5 +1,5 @@
 #define MyAppName "deskpec"
-#define MyAppVersion "0.3.6"
+#define MyAppVersion "0.4.0"
 #define MyAppExeName "deskpec.exe"
 
 [Setup]

@@ -1,12 +1,37 @@
 // ------------------------- Apps: picker, settings, saved preferences -------------------------
 // Hold the screen -> APPS opens the picker. Tiles: CS2, MEDIA, SETTINGS and three free slots for future apps.
 
-// Muted app colors; the running app's tile gets its color as the outline
-const uint16_t C_APP_CS2   = RGB(212, 162, 95);
-const uint16_t C_APP_MEDIA = RGB(137, 172, 151); // calmer sage; less neon on the TN panel
-const uint16_t C_APP_HOME  = RGB(158, 171, 182);
-const uint16_t C_APP_SET   = RGB(154, 163, 173);
-const uint16_t C_SOON      = RGB(92, 97, 104);   // dim gray for off states and separators
+// Every screen reads this palette. The companion can switch it without a reboot.
+void applyUiTheme() {
+  C_BG = RGB(0, 0, 0);
+  if (uiTheme == THEME_DASH90) {
+    // Strict two-color instrument palette: phosphor green for information,
+    // amber only for warnings/opposition. Dim values keep the same green hue.
+    C_TEXT = RGB(38, 224, 76); C_DIM = RGB(23, 118, 43); C_LINE = RGB(10, 64, 24);
+    C_KILL = RGB(38, 224, 76); C_KILL_HI = RGB(38, 224, 76);
+    C_DEATH = RGB(38, 224, 76); C_DEATH_HI = RGB(38, 224, 76);
+    C_CT = RGB(38, 224, 76); C_T = RGB(255, 181, 43);
+    C_AMBER = RGB(255, 181, 39); C_GOLD = RGB(255, 198, 58);
+    C_STREAKBG = RGB(31, 19, 0); C_STREAKTX = RGB(255, 190, 48); C_RAY = RGB(255, 209, 61);
+    C_OUTLINE = RGB(15, 88, 33);
+    C_APP_CS2 = RGB(38, 224, 76); C_APP_MEDIA = RGB(38, 224, 76);
+    C_APP_HOME = RGB(38, 224, 76); C_APP_SET = RGB(38, 224, 76); C_SOON = RGB(20, 92, 37);
+    C_WEATHER = RGB(38, 224, 76); C_ARTIST = RGB(38, 224, 76);
+    C_MEDIA_DIM = RGB(23, 118, 43); C_MEDIA_LINE = RGB(10, 64, 24); C_ARTBOX = RGB(2, 17, 5);
+  } else {
+    C_TEXT = RGB(236, 233, 228); C_DIM = RGB(139, 144, 151); C_LINE = RGB(42, 46, 52);
+    C_KILL = RGB(140, 192, 143); C_KILL_HI = RGB(196, 236, 198);
+    C_DEATH = RGB(224, 127, 112); C_DEATH_HI = RGB(255, 179, 168);
+    C_CT = RGB(138, 164, 200); C_T = RGB(217, 164, 95);
+    C_AMBER = RGB(217, 178, 106); C_GOLD = RGB(232, 195, 111);
+    C_STREAKBG = RGB(61, 44, 23); C_STREAKTX = RGB(224, 185, 122); C_RAY = RGB(255, 200, 60);
+    C_OUTLINE = RGB(58, 63, 71);
+    C_APP_CS2 = RGB(212, 162, 95); C_APP_MEDIA = RGB(137, 172, 151);
+    C_APP_HOME = RGB(158, 171, 182); C_APP_SET = RGB(154, 163, 173); C_SOON = RGB(92, 97, 104);
+    C_WEATHER = RGB(158, 171, 182); C_ARTIST = RGB(190, 190, 182);
+    C_MEDIA_DIM = RGB(126, 133, 129); C_MEDIA_LINE = RGB(38, 44, 41); C_ARTBOX = RGB(24, 29, 27);
+  }
+}
 
 const int TILE_X[3] = {16, 114, 212};
 const int TILE_Y[2] = {52, 144};
@@ -22,10 +47,13 @@ void loadPrefs() {
   autoSwitch   = prefs.getBool("auto", false);
   sleepMinutes = prefs.getUChar("sleep", 5);
   idleScreenOff = prefs.getBool("idleoff", false);
+  uiTheme      = (UiTheme)prefs.getUChar("theme", THEME_CLASSIC);
   authToken    = prefs.getString("token", "");
   goodIp       = prefs.getString("goodip", "");
   companionSeen = prefs.getBool("pcseen", false);
   prefs.end();
+  applyUiTheme();
+  edgeColor = C_KILL;
 
   // One-time migration: existing devices were saved on CS2 or Media before
   // Home existed. Start this release on Home, then respect later app choices.
@@ -51,6 +79,7 @@ void savePrefs() {
   prefs.putBool("auto", autoSwitch);
   prefs.putUChar("sleep", sleepMinutes);
   prefs.putBool("idleoff", idleScreenOff);
+  prefs.putUChar("theme", uiTheme);
   prefs.end();
 }
 

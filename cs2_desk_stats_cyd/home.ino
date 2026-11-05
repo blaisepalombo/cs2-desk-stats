@@ -2,7 +2,6 @@
 // Time comes directly from NTP on the ESP32. Weather is fetched and cached by the
 // Windows companion, then included in its normal /media heartbeat.
 
-const uint16_t C_WEATHER = RGB(158, 171, 182);
 
 struct WeatherState {
   bool valid = false;
@@ -106,6 +105,7 @@ void drawWeatherIcon(TFT_eSPI* g, int x, int y, const String& code) {
     uint16_t color = ((uint16_t)pgm_read_byte(data + source++) << 8);
     color |= pgm_read_byte(data + source++);
     if (color != TFT_BLACK) {
+      if (uiTheme == THEME_DASH90) color = C_WEATHER;
       for (int i = 0; i < count; i++) {
         int p = pixel + i;
         g->drawPixel(x + p % WEATHER_ICON_SIZE, y + p / WEATHER_ICON_SIZE, color);
@@ -152,7 +152,8 @@ void drawHome(TFT_eSPI* g) {
     drawCentered(g, clock, 151, 153, C_TEXT, C_BG);
     float clockWidth = textWidth(g, clock);
     useFont(g, FONT_AMPM);
-    drawText(g, deskMeridiem(), min(276.0f, 151 + clockWidth / 2 + 10), 153, C_WEATHER, C_BG, 1.5f);
+    drawText(g, deskMeridiem(), min(276.0f, 151 + clockWidth / 2 + 10),
+             uiTheme == THEME_DASH90 ? 160 : 153, C_WEATHER, C_BG, 1.5f);
   }
 
   if (!weather.valid) {
@@ -167,7 +168,13 @@ void drawHome(TFT_eSPI* g) {
   useFont(g, FONT_FORECAST);
   drawText(g, "H " + String(weather.high) + "° · L " + String(weather.low) + "°",
            24, 197, C_DIM, C_BG, 0.4f);
-  drawWeatherIcon(g, 132, 153, weather.code);
+  // Quantico's weather text sits a little lower optically; align the visible
+  // icon artwork with that row rather than its transparent 56 px canvas.
+  // The phosphor icon is visually narrower than its 56 px bitmap canvas.
+  // Shift it right and down so the artwork—not the canvas—shares the same
+  // three-column rhythm and optical center as the condition and temperature.
+  drawWeatherIcon(g, uiTheme == THEME_DASH90 ? 146 : 132,
+                  uiTheme == THEME_DASH90 ? 169 : 153, weather.code);
   useFont(g, FONT_WEATHER);
   drawRight(g, String(weather.temp) + "°", 296, 196, C_TEXT, C_BG);
 }

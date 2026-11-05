@@ -13,8 +13,13 @@
     <Product>deskpec</Product>
     <Description>Windows companion for the deskpec desk display</Description>
     <Company>deskpec</Company>
-    <Version>0.3.6</Version>
+    <Version>0.4.0</Version>
     <ApplicationIcon>deskpec.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\fonts\Quantico-Regular.ttf" Link="Fonts\Quantico-Regular.ttf" />
+    <EmbeddedResource Include="..\..\fonts\Quantico-Bold.ttf" Link="Fonts\Quantico-Bold.ttf" />
+  </ItemGroup>
 
 </Project>

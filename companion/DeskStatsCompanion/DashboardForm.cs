@@ -6,15 +6,32 @@ namespace DeskStatsCompanion;
 
 public sealed class DashboardForm : Form
 {
-    static readonly Color Black = Color.FromArgb(0, 2, 0);
-    static readonly Color BlackRaised = Color.FromArgb(1, 7, 2);
-    static readonly Color Green = Color.FromArgb(49, 255, 89);
-    static readonly Color GreenText = Color.FromArgb(160, 255, 178);
-    static readonly Color GreenDim = Color.FromArgb(72, 139, 86);
-    static readonly Color GreenLine = Color.FromArgb(20, 126, 45);
-    static readonly Color Amber = Color.FromArgb(255, 178, 28);
-    static readonly Font Mono10 = new("Cascadia Mono", 9F);
-    static readonly Font Mono11 = new("Cascadia Mono", 10F);
+    sealed record Palette(Color Background, Color Raised, Color Accent, Color Text,
+        Color Dim, Color Line, Color Warning, Color Hover, Color Pressed);
+
+    static readonly Palette ClassicPalette = new(
+        Color.Black, Color.FromArgb(12, 14, 17), Color.FromArgb(134, 184, 154),
+        Color.FromArgb(236, 233, 228), Color.FromArgb(139, 144, 151),
+        Color.FromArgb(42, 46, 52), Color.FromArgb(212, 162, 95),
+        Color.FromArgb(25, 30, 33), Color.FromArgb(36, 43, 47));
+    static readonly Palette DashboardPalette = new(
+        Color.FromArgb(0, 2, 0), Color.FromArgb(1, 7, 2), Color.FromArgb(38, 224, 76),
+        Color.FromArgb(38, 224, 76), Color.FromArgb(23, 118, 43),
+        Color.FromArgb(10, 64, 24), Color.FromArgb(255, 178, 28),
+        Color.FromArgb(3, 30, 8), Color.FromArgb(5, 55, 13));
+    static Palette palette = ClassicPalette;
+    static bool dashboardTheme;
+
+    static Color Black => palette.Background;
+    static Color BlackRaised => palette.Raised;
+    static Color Green => palette.Accent;
+    static Color GreenText => palette.Text;
+    static Color GreenDim => palette.Dim;
+    static Color GreenLine => palette.Line;
+    static Color Amber => palette.Warning;
+    static Font UiFont(float size, FontStyle style = FontStyle.Regular) =>
+        dashboardTheme ? ThemeFonts.Dashboard(size, style) : ThemeFonts.Classic(size, style);
+    static Font Mono10 => UiFont(9F);
 
     readonly MediaBridge bridge;
     readonly Label displayValue = ValueLabel();
@@ -32,16 +49,20 @@ public sealed class DashboardForm : Form
     readonly DashboardToggle startupToggle = new();
     readonly DashboardChoice idleActionChoice = new();
     readonly DashboardChoice sleepChoice = new();
+    readonly DashboardChoice themeChoice = new();
     readonly PhosphorButton locationButton = new("UPDATE");
     readonly PhosphorButton reconnectButton = new("RECONNECT");
     readonly System.Windows.Forms.Timer refreshTimer = new() { Interval = 5000 };
     bool suppressChanges;
     bool refreshing;
     bool shuttingDown;
+    bool themeChangePending;
+    string appliedTheme = "";
 
     public DashboardForm(MediaBridge bridge)
     {
         this.bridge = bridge;
+        SetPalette(AppSettings.Theme);
         Text = "deskpec";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         ClientSize = new Size(1000, 675);
@@ -50,37 +71,32 @@ public sealed class DashboardForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Black;
         ForeColor = GreenText;
-        Font = new Font("Segoe UI", 9F);
+        Font = UiFont(9F);
         AutoScaleMode = AutoScaleMode.Dpi;
-
-        var root = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            BackColor = Black,
-            Padding = new Padding(28, 22, 28, 18),
-            ColumnCount = 1,
-            RowCount = 4,
-        };
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 112));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 96));
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 56));
-        Controls.Add(root);
-
-        root.Controls.Add(BuildHeader(), 0, 0);
-        root.Controls.Add(BuildStatusStrip(), 0, 1);
-        root.Controls.Add(BuildSettingsGrid(), 0, 2);
-        root.Controls.Add(BuildFooter(), 0, 3);
 
         idleActionChoice.SetChoices(["Show Home", "Turn screen off"]);
         idleActionChoice.Size = new Size(148, 34);
         sleepChoice.SetChoices(["2 minutes", "5 minutes", "10 minutes", "30 minutes", "Never"]);
         sleepChoice.Size = new Size(122, 34);
+        themeChoice.SetChoices(["Classic", "90s dashboard"]);
+        themeChoice.Size = new Size(148, 34);
+
+        BuildDashboard();
 
         autoSwitch.CheckedChanged += async (_, _) => await ApplyDeviceSettingsAsync();
         idleActionChoice.SelectedValueChanged += async (_, _) => await ApplyDeviceSettingsAsync();
         sleepChoice.SelectedValueChanged += async (_, _) => await ApplyDeviceSettingsAsync();
+        themeChoice.SelectedValueChanged += async (_, _) =>
+        {
+            if (suppressChanges) return;
+            string theme = themeChoice.SelectedValue == "90s dashboard" ? "dashboard90" : "classic";
+            themeChangePending = true;
+            ApplyAppTheme(theme);
+            bool ok = await ApplyDeviceSettingsAsync();
+            if (ok) AppSettings.Theme = theme;
+            themeChangePending = false;
+            if (!ok) await RefreshDeviceAsync();
+        };
         weatherToggle.CheckedChanged += async (_, _) => await ToggleWeatherAsync();
         startupToggle.CheckedChanged += (_, _) =>
         {
@@ -106,14 +122,94 @@ public sealed class DashboardForm : Form
         UpdateStatus();
     }
 
+    static void SetPalette(string theme)
+    {
+        dashboardTheme = theme == "dashboard90";
+        palette = dashboardTheme ? DashboardPalette : ClassicPalette;
+    }
+
+    void BuildDashboard()
+    {
+        var root = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Black,
+            Padding = new Padding(28, 22, 28, 18),
+            ColumnCount = 1,
+            RowCount = 4,
+        };
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 112));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 96));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 56));
+        Controls.Add(root);
+        root.Controls.Add(BuildHeader(), 0, 0);
+        root.Controls.Add(BuildStatusStrip(), 0, 1);
+        root.Controls.Add(BuildSettingsGrid(), 0, 2);
+        root.Controls.Add(BuildFooter(), 0, 3);
+        appliedTheme = dashboardTheme ? "dashboard90" : "classic";
+        RefreshPersistentStyles();
+    }
+
+    void ApplyAppTheme(string theme)
+    {
+        if (theme == appliedTheme) return;
+        SuspendLayout();
+        Control[] oldRoots = Controls.Cast<Control>().ToArray();
+        Controls.Clear();
+        SetPalette(theme);
+        BackColor = Black;
+        ForeColor = GreenText;
+        Font = UiFont(9F);
+        BuildDashboard();
+        foreach (Control old in oldRoots) old.Dispose();
+        ApplyWindowChrome();
+        if (themeChangePending)
+        {
+            // The device still reports the old theme until the POST below finishes.
+            // Preserve the user's new selection instead of repainting from stale status.
+            suppressChanges = true;
+            themeChoice.SelectedValue = theme == "dashboard90" ? "90s dashboard" : "Classic";
+            suppressChanges = false;
+        }
+        else UpdateStatus();
+        ResumeLayout(true);
+    }
+
+    void RefreshPersistentStyles()
+    {
+        SetLabelStyle(displayValue, 10F, FontStyle.Bold);
+        SetLabelStyle(cs2Value, 10F, FontStyle.Bold);
+        SetLabelStyle(mediaValue, 10F, FontStyle.Bold);
+        SetLabelStyle(homeValue, 10F, FontStyle.Bold);
+        SetLabelStyle(mediaTitleValue, 8.5F, FontStyle.Bold);
+        SetLabelStyle(mediaDetailValue, 7.2F);
+        SetLabelStyle(footerStatus, 9F);
+        SetLabelStyle(deviceName, 10F);
+        SetLabelStyle(deviceDetail, 8.5F);
+        foreach (DashboardChoice choice in new[] { idleActionChoice, sleepChoice, themeChoice }) choice.ApplyTheme();
+        foreach (DashboardToggle toggle in new[] { autoSwitch, weatherToggle, startupToggle }) toggle.ApplyTheme();
+        foreach (PhosphorButton button in new[] { locationButton, reconnectButton }) button.ApplyTheme();
+        mediaLamp.ApplyTheme();
+    }
+
+    static void SetLabelStyle(Label label, float size, FontStyle style = FontStyle.Regular)
+    {
+        label.Font = UiFont(size, style);
+        label.BackColor = Color.Transparent;
+    }
+
     Panel BuildHeader()
     {
         var panel = new Panel { Dock = DockStyle.Fill, BackColor = Black };
-        var kicker = MakeLabel("CONTROL PANEL / SYSTEM READY", 9F, Green, FontStyle.Bold);
+        var kicker = MakeLabel(dashboardTheme ? "CONTROL PANEL / SYSTEM READY" : "DESKPEC / CONNECTED", 9F, Green, FontStyle.Bold);
         kicker.Location = new Point(0, 7); kicker.AutoSize = true;
         var title = MakeLabel("Your desk display", 20F, GreenText, FontStyle.Bold);
         title.Location = new Point(0, 35); title.AutoSize = true;
-        var subtitle = MakeLabel("Everything is connected. Changes here apply to the display immediately.", 9F, GreenDim);
+        var subtitle = MakeLabel(dashboardTheme
+            ? "Everything is connected. Changes here apply to the display immediately."
+            : "Changes here apply to the display immediately.", 9F, GreenDim);
         subtitle.Location = new Point(1, 72); subtitle.AutoSize = true;
         panel.Controls.Add(kicker); panel.Controls.Add(title); panel.Controls.Add(subtitle);
 
@@ -175,6 +271,7 @@ public sealed class DashboardForm : Form
         var home = new DashboardSection("HOME & WEATHER");
         home.AddRow("Show weather", "Local conditions below the clock.", weatherToggle);
         home.AddRow("Location", "Approximate location saved on this PC.", locationButton);
+        home.AddRow("Display theme", "Change the app and every display screen.", themeChoice);
         grid.Controls.Add(home, 1, 0);
 
         var windows = new DashboardSection("WINDOWS");
@@ -235,7 +332,7 @@ public sealed class DashboardForm : Form
     static Label MakeLabel(string text, float size, Color color, FontStyle style = FontStyle.Regular) => new()
     {
         Text = text,
-        Font = new Font("Cascadia Mono", size, style),
+        Font = UiFont(size, style),
         ForeColor = color,
         BackColor = Color.Transparent,
         UseMnemonic = false,
@@ -251,6 +348,16 @@ public sealed class DashboardForm : Form
     {
         var device = bridge.Device;
         var status = bridge.DeviceStatus;
+        if (!themeChangePending && status != null)
+        {
+            string deviceTheme = status.Theme == "dashboard90" ? "dashboard90" : "classic";
+            if (deviceTheme != appliedTheme)
+            {
+                AppSettings.Theme = deviceTheme;
+                ApplyAppTheme(deviceTheme);
+                return;
+            }
+        }
         suppressChanges = true;
         try
         {
@@ -281,19 +388,23 @@ public sealed class DashboardForm : Form
             autoSwitch.Enabled = status != null;
             idleActionChoice.Enabled = status != null;
             sleepChoice.Enabled = status != null;
+            themeChoice.Enabled = status != null;
             if (status != null)
             {
                 autoSwitch.Checked = status.AutoSwitch;
                 idleActionChoice.SelectedValue = status.IdleAction == "off" ? "Turn screen off" : "Show Home";
                 sleepChoice.SelectedValue = status.SleepMinutes == 0 ? "Never" : $"{status.SleepMinutes} minutes";
+                themeChoice.SelectedValue = status.Theme == "dashboard90" ? "90s dashboard" : "Classic";
             }
             idleActionChoice.Enabled = status != null && sleepChoice.SelectedValue != "Never";
             weatherToggle.Checked = bridge.Weather.Enabled;
             startupToggle.Checked = StartupManager.IsEnabled();
             locationButton.Text = bridge.Weather.HasLocation ? "UPDATE" : "SET UP";
             deviceName.Text = device?.Host ?? device?.Ip ?? "NOT CONNECTED";
+            deviceName.ForeColor = GreenText;
             deviceDetail.Text = status == null ? "Waiting for the display"
                 : $"FIRMWARE {status.Version} · {device!.Ip}";
+            deviceDetail.ForeColor = GreenDim;
             footerStatus.Text = device == null ? "● DISPLAY OFFLINE" : "● ALL SYSTEMS NORMAL";
             footerStatus.ForeColor = device == null ? Amber : Green;
         }
@@ -324,20 +435,22 @@ public sealed class DashboardForm : Form
         finally { refreshing = false; }
     }
 
-    async Task ApplyDeviceSettingsAsync()
+    async Task<bool> ApplyDeviceSettingsAsync()
     {
-        if (suppressChanges || bridge.DeviceStatus == null) return;
+        if (suppressChanges || bridge.DeviceStatus == null) return false;
         int sleep = sleepChoice.SelectedValue == "Never" ? 0
             : int.TryParse(sleepChoice.SelectedValue?.Split(' ')[0], out int value) ? value : 5;
         string idleAction = idleActionChoice.SelectedValue == "Turn screen off" ? "off" : "home";
+        string theme = themeChoice.SelectedValue == "90s dashboard" ? "dashboard90" : "classic";
         idleActionChoice.Enabled = sleep != 0;
-        bool ok = await bridge.SetDeviceSettingsAsync(autoSwitch.Checked, sleep, idleAction, CancellationToken.None);
+        bool ok = await bridge.SetDeviceSettingsAsync(autoSwitch.Checked, sleep, idleAction, theme, CancellationToken.None);
         if (!ok)
         {
             footerStatus.Text = "● COULD NOT UPDATE DISPLAY";
             footerStatus.ForeColor = Amber;
             await RefreshDeviceAsync();
         }
+        return ok;
     }
 
     async Task ToggleWeatherAsync()
@@ -400,6 +513,12 @@ public sealed class DashboardForm : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
+        ApplyWindowChrome();
+    }
+
+    void ApplyWindowChrome()
+    {
+        if (!IsHandleCreated) return;
         int dark = 1, caption = ColorRef(Black), text = ColorRef(GreenText), border = ColorRef(GreenLine);
         DwmSetWindowAttribute(Handle, 20, ref dark, sizeof(int));
         DwmSetWindowAttribute(Handle, 35, ref caption, sizeof(int));
@@ -488,6 +607,12 @@ public sealed class DashboardForm : Form
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
         }
 
+        public void ApplyTheme()
+        {
+            BackColor = Black;
+            Invalidate();
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             e.Graphics.SmoothingMode = SmoothingMode.None;
@@ -514,8 +639,8 @@ public sealed class DashboardForm : Form
             FlatStyle = FlatStyle.Flat;
             FlatAppearance.BorderColor = GreenLine;
             FlatAppearance.BorderSize = 1;
-            FlatAppearance.MouseOverBackColor = Color.FromArgb(3, 30, 8);
-            FlatAppearance.MouseDownBackColor = Color.FromArgb(5, 55, 13);
+            FlatAppearance.MouseOverBackColor = palette.Hover;
+            FlatAppearance.MouseDownBackColor = palette.Pressed;
             BackColor = primary ? Green : Black;
             ForeColor = primary ? Black : GreenText;
             Font = Mono10;
@@ -524,9 +649,20 @@ public sealed class DashboardForm : Form
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
         }
 
+        public void ApplyTheme()
+        {
+            FlatAppearance.BorderColor = GreenLine;
+            FlatAppearance.MouseOverBackColor = palette.Hover;
+            FlatAppearance.MouseDownBackColor = palette.Pressed;
+            BackColor = primary ? Green : Black;
+            ForeColor = primary ? Black : GreenText;
+            Font = Mono10;
+            Invalidate();
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
-            Color fill = !Enabled ? Color.FromArgb(4, 14, 6) : primary ? Green : Black;
+            Color fill = !Enabled ? BlackRaised : primary ? Green : Black;
             Color ink = !Enabled ? GreenDim : primary ? Black : GreenText;
             Color edge = !Enabled ? GreenDim : primary ? Green : GreenLine;
             using var background = new SolidBrush(fill);
@@ -564,6 +700,14 @@ public sealed class DashboardForm : Form
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
         }
 
+        public void ApplyTheme()
+        {
+            Font = Mono10;
+            BackColor = Black;
+            ForeColor = GreenText;
+            Invalidate();
+        }
+
         public void SetChoices(IEnumerable<string> values)
         {
             choices.Clear();
@@ -596,7 +740,7 @@ public sealed class DashboardForm : Form
         protected override void OnPaint(PaintEventArgs e)
         {
             Color ink = Enabled ? GreenText : GreenDim;
-            Color edge = Enabled ? GreenLine : Color.FromArgb(12, 62, 24);
+            Color edge = Enabled ? GreenLine : GreenDim;
             using var background = new SolidBrush(Black);
             using var textBrush = new SolidBrush(ink);
             e.Graphics.FillRectangle(background, ClientRectangle);
@@ -614,20 +758,22 @@ public sealed class DashboardForm : Form
         public override Color ImageMarginGradientBegin => Black;
         public override Color ImageMarginGradientMiddle => Black;
         public override Color ImageMarginGradientEnd => Black;
-        public override Color MenuItemSelected => Color.FromArgb(4, 40, 10);
+        public override Color MenuItemSelected => palette.Hover;
         public override Color MenuItemBorder => GreenLine;
         public override Color MenuBorder => GreenLine;
     }
 
     sealed class Annunciator : Label
     {
+        bool amber;
+
         public Annunciator(string text, bool amber = false)
         {
             Text = text;
             AutoSize = false;
             Size = new Size(54, 27);
             TextAlign = ContentAlignment.MiddleCenter;
-            Font = new Font("Cascadia Mono", 8F, FontStyle.Bold);
+            Font = UiFont(8F, FontStyle.Bold);
             BorderStyle = BorderStyle.FixedSingle;
             Margin = new Padding(3);
             SetAmber(amber);
@@ -635,8 +781,16 @@ public sealed class DashboardForm : Form
 
         public void SetAmber(bool amber)
         {
+            this.amber = amber;
             ForeColor = amber ? Amber : Green;
-            BackColor = amber ? Color.FromArgb(22, 11, 0) : Color.FromArgb(2, 18, 6);
+            BackColor = amber ? Color.FromArgb(22, 11, 0) : BlackRaised;
+        }
+
+
+        public void ApplyTheme()
+        {
+            Font = UiFont(8F, FontStyle.Bold);
+            SetAmber(amber);
         }
     }
 }

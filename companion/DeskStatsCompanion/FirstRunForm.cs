@@ -5,14 +5,14 @@ namespace DeskStatsCompanion;
 
 public sealed class FirstRunForm : Form
 {
-    static readonly Color Bg = Color.FromArgb(15, 17, 19);
-    static readonly Color Surface = Color.FromArgb(21, 24, 27);
-    static readonly Color Border = Color.FromArgb(45, 50, 55);
-    static readonly Color TextMain = Color.FromArgb(239, 238, 233);
-    static readonly Color TextDim = Color.FromArgb(145, 152, 158);
-    static readonly Color Accent = Color.FromArgb(128, 164, 181);
-    static readonly Color AccentHover = Color.FromArgb(148, 184, 201);
-    static readonly Color Working = Color.FromArgb(188, 157, 103);
+    static readonly Color Bg = Color.FromArgb(0, 2, 0);
+    static readonly Color Surface = Color.FromArgb(1, 7, 2);
+    static readonly Color Border = Color.FromArgb(20, 126, 45);
+    static readonly Color TextMain = Color.FromArgb(160, 255, 178);
+    static readonly Color TextDim = Color.FromArgb(72, 139, 86);
+    static readonly Color Accent = Color.FromArgb(49, 255, 89);
+    static readonly Color AccentHover = Color.FromArgb(99, 255, 126);
+    static readonly Color Working = Color.FromArgb(255, 178, 28);
 
     readonly MediaBridge bridge;
     readonly Panel displayDot;
@@ -41,12 +41,12 @@ public sealed class FirstRunForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Bg;
         ForeColor = TextMain;
-        Font = new Font("Segoe UI", 9F);
+        Font = new Font("Cascadia Mono", 9F);
         AutoScaleMode = AutoScaleMode.Dpi;
 
-        Controls.Add(MakeLabel("DESKPEC", 36, 28, 300, 18, 9F, Accent, FontStyle.Bold));
+        Controls.Add(MakeLabel("FIRST RUN / 3 QUICK CHECKS", 36, 28, 360, 18, 8.5F, Accent, FontStyle.Bold));
         Controls.Add(MakeLabel("Set up your display", 36, 56, 520, 35, 22F, TextMain, FontStyle.Bold));
-        Controls.Add(MakeLabel("Three quick checks, then deskpec will run quietly near the Windows clock.",
+        Controls.Add(MakeLabel("deskpec handles the connection and CS2 setup automatically.",
             36, 94, 520, 24, 9.5F, TextDim));
 
         var displayRow = MakeRow(132, 68);
@@ -86,14 +86,15 @@ public sealed class FirstRunForm : Form
             Text = "Start deskpec when I sign in",
             Location = new Point(36, 382),
             Size = new Size(300, 24),
-            Checked = StartupManager.IsEnabled(),
+            Checked = StartupManager.IsEnabled() || !AppSettings.FirstRunComplete,
             ForeColor = TextMain,
             BackColor = Bg,
             FlatStyle = FlatStyle.Flat,
+            Font = new Font("Cascadia Mono", 9F),
             UseVisualStyleBackColor = false,
         };
         Controls.Add(startupCheck);
-        Controls.Add(MakeLabel("Recommended so media, weather, and automatic game switching are always ready.",
+        Controls.Add(MakeLabel("Keeps Media, weather, and automatic switching ready.",
             58, 408, 500, 28, 8.5F, TextDim));
 
         var divider = new Panel { Location = new Point(0, 450), Size = new Size(600, 1), BackColor = Border };
@@ -144,8 +145,8 @@ public sealed class FirstRunForm : Form
 
         (string cs2Text, Color cs2Color) = bridge.Cs2Status switch
         {
-            Cs2Config.Result.Unchanged => ("Ready", Accent),
-            Cs2Config.Result.Written => ("Setup added — restart CS2 if it is open", Accent),
+            Cs2Config.Result.Unchanged => ("Config installed", Accent),
+            Cs2Config.Result.Written => ("Config installed — restart CS2 if it is open", Accent),
             Cs2Config.Result.NoCs2 => ("CS2 was not found on this PC", TextDim),
             Cs2Config.Result.Failed => ("Couldn’t update the CS2 setup", Working),
             _ => (device == null ? "Waiting for the display…" : "Checking the game setup…", TextDim),
@@ -232,7 +233,7 @@ public sealed class FirstRunForm : Form
         Close();
     }
 
-    static Panel MakeRow(int y, int height) => new()
+    static Panel MakeRow(int y, int height) => new SetupRow
     {
         Location = new Point(36, y),
         Size = new Size(528, height),
@@ -252,7 +253,7 @@ public sealed class FirstRunForm : Form
         Text = text,
         Location = new Point(x, y),
         Size = new Size(width, height),
-        Font = new Font("Segoe UI", size, style),
+        Font = new Font("Cascadia Mono", size, style),
         ForeColor = color,
         BackColor = Color.Transparent,
         AutoEllipsis = true,
@@ -287,6 +288,22 @@ public sealed class FirstRunForm : Form
     }
 
     static int ColorRef(Color color) => color.R | (color.G << 8) | (color.B << 16);
+
+    sealed class SetupRow : Panel
+    {
+        public SetupRow()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                     ControlStyles.OptimizedDoubleBuffer, true);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            using var pen = new Pen(Border);
+            e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+        }
+    }
 
     [DllImport("dwmapi.dll")]
     static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
