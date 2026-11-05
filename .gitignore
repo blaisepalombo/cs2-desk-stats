@@ -17,3 +17,6 @@ companion/**/bin/
 companion/**/obj/
 companion/publish/
 companion/installer/output/
+
+# Local parametric CAD environment
+.cadenv/

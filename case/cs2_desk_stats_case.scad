@@ -1,22 +1,19 @@
-// CS2 Desk Stats case (draft 2)
+// deskpec case (v3 prototype)
 // ------------------------------------------------------------
 // Two prints:
 //   FRONT PANEL  the whole front face, with the screen window. It wraps
-//                `skirt` mm around the edges, so the seam with the back sits
-//                on the sides, top and bottom and can't be seen from the front.
-//                The board screws onto it from behind; an inner lip with snap
-//                bumps clicks into the back shell.
-//   BACK SHELL   flat bottom, curved back, weights in the floor, and a USB-C
-//                power port low on the back (a small USB-C breakout board in a
-//                cradle, wired to the display board's power connector).
-// The front leans back `tilt` degrees. Everything gets wrapped in gray
-// speaker-grille fabric; the seam groove takes the fabric edges.
+//                around the edges so the seam is invisible from the front.
+//                The board mounts on locating pins and split snap posts.
+//   BACK SHELL   flat bottom, continuously rounded back and a screwless
+//                panel-mount USB-C socket low on the rear.
+//   RETAINER     slides behind the USB-C socket and clicks into its cradle.
+// The front leans back `tilt` degrees. The printed PETG is the final finish.
 //
 // Board numbers marked MEASURE are estimates until measured (see MEASURE.md).
 // Export: part = "front_print" (already lying face-down for printing) / "back", then F6 + Export STL.
 
 /* [What to show] */
-part = "assembly";   // [assembly, exploded, front, front_print, back, section, clash]
+part = "assembly";   // [assembly, exploded, front, front_print, back, usb_retainer, pcb_coupon, usb_coupon, print_plate, section, clash]
 show_board = true;
 
 /* [Board: ESP32-2432S028R "Cheap Yellow Display"] */
@@ -40,43 +37,47 @@ usb_y      = 22.5;   // measured: USB-C center from the board's bottom edge (rig
 
 /* [Case] */
 tilt       = 15;     // screen leans back this many degrees
-bezel      = 2.6;    // minimum front border around the board (wall + clearance)
-floor_room = 2.0;    // extra border at the bottom so the board clears the floor
+bezel      = 2.0;    // minimum structure beyond the board on the tight edge
+floor_room = 0.6;    // small optical correction above the flat desk edge
 skin       = 1.0;    // thin front over the glass border (slim bezel)
-window_margin = 0.6; // extra around the visible picture
-wall       = 2.2;
-floor_t    = 4.0;    // floor of the back shell (holds the weights)
+window_margin = 2.0; // even black breathing room around the illuminated picture
+wall       = 2.4;
+floor_t    = 3.0;
 depth      = 47;     // front to back, at the bottom
-skirt      = 8.0;    // how far the front panel wraps around the edges
+skirt      = 5.0;    // seam stays on the sides, not the front
 lip_h      = 6.0;    // inner lip that slides into the back shell
 lip_t      = 1.6;    // lip thickness (thin enough to clear parts on the back of the board)
-fit        = 0.25;   // print clearance between parts
-groove     = 1.0;    // seam groove depth for the fabric edges
-snap_r     = 0.7;    // snap bump radius
-pilot_d    = 2.3;    // screw pilot holes in the front panel (M2.5 x 5 mm self-tapping)
-pilot_stop = 0.8;    // pilots stop this far behind the front, so screw tips never show
+fit        = 0.30;   // PETG starting clearance between mating parts
+groove     = 0.55;   // restrained shadow seam, purely cosmetic
+snap_r     = 0.65;   // shell snap bump radius
+pin_d      = 2.55;   // tapered PCB locating pins into 3.0 mm holes
+post_d     = 3.35;   // split PCB snap-post stem
+post_h     = 3.6;    // height above the rear face of the PCB
+post_slot  = 0.65;   // lets the two halves flex inward in XY
 board_relief = 0.4;  // shallow recess for the board: it sits flat despite solder bumps
 corner_relief = 1.6; // round notches in inside corners (printed corners come out rounded)
 side_relief = 1.0;   // wall left beside the USB / P1 edge, where connectors sit
 
-/* [Weight and feet] */
-washer_d   = 25.4;   // 1" steel fender washers, in two pockets side by side
-washer_t   = 3.2;    // pocket depth (one or two washers each)
+/* [Feet] */
 foot_d     = 10.5;   // stick-on rubber feet
 foot_t     = 1.0;    // foot recess depth
 
-/* [Power: USB-C port on the back] */
-// A small power-only USB-C breakout board (with 5.1k CC resistors so USB-C
-// chargers give it 5 V) sits in a cradle on the floor; its socket fills a hole
-// in the back wall. A short wire runs to the display board's power connector.
-usbc_pcb_w = 12.0;   // MEASURE breakout board width
-usbc_pcb_l = 10.0;   // MEASURE breakout board length (socket end to back end)
-usbc_pcb_t = 1.6;    // MEASURE breakout board thickness
-usbc_sock_h = 3.3;   // USB-C socket height above the breakout board
-plug_w     = 12.5;   // hole for the cable plug's plastic grip
-plug_h     = 6.8;
+/* [Power: measured ALMOCN USB-C panel socket] */
+usb_flange_w = 18.8;
+usb_flange_h = 5.2;
+usb_flange_t = 2.8;
+usb_body_w   = 10.5;
+usb_body_h   = 9.6;
+usb_body_d   = 5.3;
+usb_collar_w = 10.5;
+usb_collar_h = 5.2;
+usb_metal_w  = 8.6;
+usb_metal_h  = 3.0;
+usb_fit      = 0.25;
+usb_z        = 12.0; // socket center above the desk
+retainer_t   = 2.2;
 
-$fn = 64;
+$fn = 48;
 
 // ---------------- derived sizes ----------------
 // The visible picture sits dead center on the front: the board is shifted
@@ -101,10 +102,20 @@ module side_profile() {
   polygon(concat([[0, 0]], [for (i = [0 : 32]) bez(ft, ctrl, [depth, 0], i / 32)]));
 }
 
-// Profile extruded across the width, shrunk by `inset` on every side
+// Profile extruded across the width and softened in every visible direction.
+// The sphere Minkowski creates real continuous radii instead of gaming-style
+// facets. The final intersection restores a perfectly flat print/desk surface.
 module solid(inset = 0) {
-  rotate([90, 0, 90]) translate([0, 0, -width / 2 + inset])
-    linear_extrude(width - 2 * inset) offset(delta = -inset) side_profile();
+  radius = max(1.2, 4.0 - inset * 0.18);
+  intersection() {
+    minkowski() {
+      rotate([90, 0, 90]) translate([0, 0, -width / 2 + inset + radius])
+        linear_extrude(width - 2 * (inset + radius))
+          offset(delta = -(inset + radius)) side_profile();
+      sphere(r = radius, $fn = 32);
+    }
+    translate([-width, -20, 0]) cube([2 * width, depth + 40, 200]);
+  }
 }
 
 // Front coordinates: x across (0 = center), y up the front (0 = bottom edge),
@@ -121,8 +132,9 @@ module behind(d) { difference() { children(); front_slab(d); } }
 module front_panel() {
   bx = -face_w / 2 + board_x;   // board origin in front coordinates
   by = board_y;
-  difference() {
-    union() {
+  union() {
+    difference() {
+      union() {
       // front plate plus the skirt wrapping around the edges
       difference() {
         intersection() { solid(); front_slab(skirt); }
@@ -159,12 +171,41 @@ module front_panel() {
           translate([0, 0, skin + 0.02])
             cube([active_w + 2 * window_margin + 2 * skin, active_h + 2 * window_margin + 2 * skin, 0.02], center = true);
         }
-      // screw pilots (screws come from behind, through the board)
-      for (hx = [hole_inset_x, pcb_w - hole_inset_x], hy = [hole_inset_y, pcb_h - hole_inset_y])
-        translate([bx + hx, by + hy, -face_t - 1]) cylinder(d = pilot_d, h = face_t - pilot_stop + 1);
     }
     seam_groove();
-    connector_relief();
+      connector_relief();
+    }
+    // Add the board retainers after cutting the glass/PCB pockets so their
+    // embedded roots cannot be sliced away by the recess operation.
+    front_frame() {
+      pcb_locator(bx + hole_inset_x, by + hole_inset_y);
+      pcb_locator(bx + pcb_w - hole_inset_x, by + pcb_h - hole_inset_y);
+      pcb_snap(bx + hole_inset_x, by + pcb_h - hole_inset_y);
+      pcb_snap(bx + pcb_w - hole_inset_x, by + hole_inset_y);
+    }
+  }
+}
+
+module pcb_locator(x, y) {
+  embed = 1.0;
+  base_z = -face_t + board_relief + embed;
+  translate([x, y, base_z]) mirror([0, 0, 1])
+    cylinder(h = pcb_t + 1.2 + embed, d1 = pin_d - 0.35, d2 = pin_d, $fn = 28);
+}
+
+module pcb_snap(x, y) {
+  embed = 1.0;
+  base_z = -face_t + board_relief + embed;
+  difference() {
+    union() {
+      translate([x, y, base_z]) mirror([0, 0, 1])
+        cylinder(h = pcb_t + post_h + embed, d = post_d, $fn = 32);
+      // small lead-in barb above the PCB's rear face
+      translate([x, y, base_z - pcb_t - post_h - embed + 0.55])
+        sphere(d = post_d + 0.55, $fn = 28);
+    }
+    translate([x - post_slot / 2, y - post_d, base_z - pcb_t - post_h - 1])
+      cube([post_slot, post_d * 2, pcb_t + post_h + 2]);
   }
 }
 
@@ -199,40 +240,69 @@ module back_shell() {
         rotate([90, 0, 0]) cylinder(r = snap_r + 0.15, h = 13, center = true);
     seam_groove();
     connector_relief();
-    // weight pocket in the floor
-    for (x = [-1, 1])
-      translate([x * (washer_d / 2 + 8), 23, floor_t - washer_t]) cylinder(d = washer_d + 0.6, h = washer_t + 1);
     // rubber foot recesses underneath
     for (x = [-1, 1], y = [15, depth - 9])
       translate([x * (width / 2 - 9), y, -0.01]) cylinder(d = foot_d, h = foot_t);
-    // USB-C port: hole for the plug, centered on the socket
-    translate([0, depth - wall - 1, sock_z]) rotate([-90, 0, 0])
-      linear_extrude(wall + 3) offset(r = plug_h / 2 - 0.01) offset(delta = -(plug_h / 2 - 0.01))
-        square([plug_w, plug_h], center = true);
+    // Only the measured raised collar passes through the rear wall. The wide
+    // flange remains hidden inside and takes every cable insertion load.
+    translate([0, depth - wall - 3, usb_z]) rotate([-90, 0, 0])
+      rounded_slot(usb_collar_w + 2 * usb_fit, usb_collar_h + 2 * usb_fit, wall + 7, 1.8);
   }
-  usbc_cradle();
+  usb_socket_cradle();
 }
 
-// Height of the USB-C socket's center above the ground
-sock_z = floor_t + 0.8 + usbc_pcb_t + usbc_sock_h / 2;   // board rests 0.8 mm up, in the rail slots
+module rounded_slot(w, h, d, r = 1.2) {
+  linear_extrude(d) offset(r = r) offset(delta = -r) square([w, h], center = true);
+}
 
-// Two rails on the floor with slots that hold the breakout board's edges; the
-// socket end sits in the back wall hole, flush with the outside.
-module usbc_cradle() {
-  rail_l = usbc_pcb_l - 1;
-  rail_t = 1.6;
-  rail_h = usbc_pcb_t + 2.2;
-  front = depth - wall - rail_l;              // rails start here and run to the back wall
+// Rigid seat for the screw-flange socket. A removable vertical plate slides
+// into the two rear channels and traps the socket body without using its holes.
+module usb_socket_cradle() {
+  seat_y = depth - wall - usb_flange_t - 0.4;
+  body_back_y = seat_y - usb_body_d - usb_fit;
+  rail_x = usb_body_w / 2 + usb_fit + 0.8;
+  // flange shelf and side shoulders
+  translate([-usb_flange_w / 2 - 1.0, seat_y - 1.4, usb_z - usb_flange_h / 2 - 1.2])
+    cube([usb_flange_w + 2.0, depth - 0.8 - (seat_y - 1.4), 1.2]);
   for (sx = [-1, 1])
-    translate([sx * (usbc_pcb_w / 2 + rail_t / 2 - 0.6) - rail_t / 2, front, floor_t - 0.01])
+    translate([sx * (usb_flange_w / 2 + 0.55) - (sx < 0 ? 1.1 : 0), seat_y - 1.4,
+               usb_z - usb_flange_h / 2 - 1.2])
+      cube([1.1, depth - 0.8 - (seat_y - 1.4), usb_flange_h + 2.4]);
+  // continuous side beams transfer insertion force into the rear wall and
+  // also connect the retainer channels into one printable body.
+  for (sx = [-1, 1])
+    translate([sx * (usb_body_w / 2 + usb_fit) - (sx < 0 ? 1.2 : 0), body_back_y - 1.0,
+               usb_z - usb_body_h / 2 - 1.0])
+      cube([1.2, depth - 0.8 - (body_back_y - 1.0), usb_body_h + 2.0]);
+  // retainer slide rails, open at the top
+  for (sx = [-1, 1])
+    translate([sx * rail_x - (sx < 0 ? 1.3 : 0), body_back_y - 1.2, usb_z - 7.2])
       difference() {
-        cube([rail_t, rail_l + 0.5, rail_h]);
-        // slot the board edge slides into
-        translate([sx > 0 ? -0.01 : rail_t - 0.6 - 0.01, -1, 0.8]) cube([0.62, rail_l + 3, usbc_pcb_t + 0.25]);
+        cube([1.3, 2.8, 14.4]);
+        translate([sx < 0 ? 0.55 : -0.05, -0.1, 0.8]) cube([0.8, 1.3, 13.8]);
       }
+  // tactile detents near the bottom of each rail
+  for (sx = [-1, 1])
+    translate([sx * (rail_x - 0.25), body_back_y - 0.1, usb_z - 5.7])
+      rotate([90, 0, 0]) cylinder(r = 0.45, h = 0.8, $fn = 20);
 }
 
-// Small groove around the outside where the two parts meet; the fabric edges tuck in
+module usb_retainer() {
+  rw = usb_body_w + 2 * usb_fit + 2.2;
+  rh = 13.4;
+  difference() {
+    union() {
+      translate([-rw / 2, -retainer_t / 2, 0]) cube([rw, retainer_t, rh]);
+      // rounded pull tab stays accessible after the back is removed
+      translate([0, 0, rh - 0.55]) rotate([90, 0, 0]) cylinder(d = 8.0, h = retainer_t, center = true, $fn = 32);
+    }
+    // wires leave upward through this generous U-shaped opening
+    translate([-3.1, -retainer_t, 4.0]) cube([6.2, retainer_t * 3, rh + 5]);
+  }
+}
+
+// Small recessed shadow line: it makes the side seam look deliberate and hides
+// minor first-print mismatch. There is no fabric or glue in v3.
 module seam_groove() {
   intersection() {
     difference() { solid(-1); solid(groove); }
@@ -251,7 +321,7 @@ module board() {
         translate([hx, hy, -1]) cylinder(d = hole_d, h = 5);
     }
     color("black") translate([bx + glass_x, by + glass_y, 0]) cube([glass_w, glass_h, glass_t]);
-    color("steelblue") translate([bx + glass_x + active_x, by + glass_y + active_y, glass_t - 0.3])
+    color([0.01, 0.025, 0.018]) translate([bx + glass_x + active_x, by + glass_y + active_y, glass_t - 0.3])
       cube([active_w, active_h, 0.4]);
     color("dimgray") translate([bx + 12, by + 6, -pcb_t - back_clear]) cube([pcb_w - 24, pcb_h - 12, back_clear]);
     color("silver") translate([bx + pcb_w - 7, by + usb_y - 4.5, -pcb_t - 3.3]) cube([7.5, 9, 3.2]);
@@ -261,6 +331,62 @@ module board() {
 // Keeps the left half, for the section view
 module half() { intersection() { children(); translate([-200, -50, -10]) cube([200, 200, 200]); } }
 
+// Tiny tolerance checks. Print these before the full enclosure when changing
+// filament or printer: they use only a few grams and exercise the actual fits.
+module pcb_coupon() {
+  difference() {
+    union() {
+      rounded_slot(30, 14, 2.0, 2.5);
+      translate([-8, 0, 1.5]) cylinder(h = pcb_t + 1.7, d1 = pin_d, d2 = pin_d - 0.35, $fn = 28);
+      difference() {
+        union() {
+          translate([8, 0, 1.5]) cylinder(h = pcb_t + post_h + 0.5, d = post_d, $fn = 32);
+          translate([8, 0, 1.5 + pcb_t + post_h - 0.55]) sphere(d = post_d + 0.55, $fn = 28);
+        }
+        translate([8 - post_slot / 2, -post_d, 1.5]) cube([post_slot, post_d * 2, pcb_t + post_h + 2]);
+      }
+    }
+    translate([0, 5.3, -0.1]) linear_extrude(0.8) text("P / S", size = 2.2, halign = "center", font = "Arial:style=Bold");
+  }
+}
+
+module usb_coupon_fixture() {
+  difference() {
+    union() {
+      translate([-14, 0, 0]) cube([28, wall, 20]);
+      // floor makes the coupon self-supporting on the print bed
+      translate([-14, -11, 0]) cube([28, 11, 2.0]);
+      // flange shoulders and retainer rails mirror the full case clearances
+      for (sx = [-1, 1])
+        translate([sx * (usb_flange_w / 2 + 0.55) - (sx < 0 ? 1.1 : 0), -4.2, 10 - usb_flange_h / 2 - 1.2])
+          cube([1.1, 4.5, usb_flange_h + 2.4]);
+      // continuous outer beams connect floor, wall and slide rails
+      for (sx = [-1, 1])
+        translate([sx * (usb_body_w / 2 + usb_fit) - (sx < 0 ? 1.2 : 0), -10.2, 1.8])
+          cube([1.2, 10.5, 15.4]);
+      for (sx = [-1, 1])
+        translate([sx * (usb_body_w / 2 + usb_fit + 0.8) - (sx < 0 ? 1.3 : 0), -10.2, 2.8])
+          cube([1.3, 3.0, 14.4]);
+    }
+    translate([0, -1, 10]) rotate([-90, 0, 0])
+      rounded_slot(usb_collar_w + 2 * usb_fit, usb_collar_h + 2 * usb_fit, wall + 2, 1.8);
+  }
+}
+
+module front_for_print() {
+  rotate([180, 0, 0]) rotate([-90, 0, 0]) rotate([tilt, 0, 0]) front_panel();
+}
+
+// One upload for a managed/school printer. Every part is already on the bed,
+// separated by generous toolhead clearance, inside a 130 x 112 mm footprint.
+module complete_print_plate() {
+  translate([0, 60, 0]) front_for_print();
+  translate([0, 65, 0]) back_shell();
+  translate([67, 12, 0]) pcb_coupon();
+  translate([67, 40, 0]) usb_coupon_fixture();
+  translate([67, 65, 1.1]) rotate([90, 0, 0]) usb_retainer();
+}
+
 // ---------------- output ----------------
 if (part == "clash") {
   // fit check: anything here is where a part would collide with the board
@@ -268,20 +394,28 @@ if (part == "clash") {
   intersection() { back_shell(); board(); }
 } else if (part == "front_print") {
   // print orientation: front face flat on the bed, facing down
-  rotate([180, 0, 0]) rotate([-90, 0, 0]) rotate([tilt, 0, 0]) front_panel();
+  front_for_print();
 } else if (part == "front") {
-  front_panel();
+  color([0.13, 0.14, 0.13]) front_panel();
 } else if (part == "back") {
-  back_shell();
+  color([0.075, 0.08, 0.075]) back_shell();
+} else if (part == "usb_retainer") {
+  rotate([90, 0, 0]) usb_retainer();
+} else if (part == "pcb_coupon") {
+  pcb_coupon();
+} else if (part == "usb_coupon") {
+  usb_coupon_fixture();
+} else if (part == "print_plate") {
+  complete_print_plate();
 } else if (part == "section") {
-  color("lightgray") half() back_shell();
-  color("gainsboro") half() front_panel();
+  color([0.10, 0.11, 0.105]) half() back_shell();
+  color([0.16, 0.17, 0.16]) half() front_panel();
   if (show_board) color("goldenrod") half() board();
 } else {
   explode = part == "exploded" ? 35 : 0;
-  color("lightgray") back_shell();
+  color([0.075, 0.08, 0.075]) back_shell();
   front_frame() translate([0, 0, explode]) rotate([-90, 0, 0]) rotate([tilt, 0, 0]) {
-    color("gainsboro") front_panel();
+    color([0.13, 0.14, 0.13]) front_panel();
     if (show_board) board();
   }
 }

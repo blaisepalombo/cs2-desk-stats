@@ -35,21 +35,29 @@ Write each number next to its line and send them back; each one maps to a settin
 
 ## Power (the case's USB-C port)
 17. ~~Power connector~~ found: **P1** (VIN, TX, RX, GND) is on the right edge below the USB-C port. Nothing to measure.
-18. **Prewired USB-C panel socket** (ALMOCN two-screw flange). Hold it with the
-    cable opening facing you and the two screw holes left/right:
+18. **Prewired USB-C panel socket** (ALMOCN two-screw flange). Hold it with the USB-C opening facing you and the two screw holes left/right:
 
-    - Flange overall width, left to right: ______
-    - Flange overall height, top to bottom: ______
-    - Flange thickness, front face to back face: ______
-    - Screw-hole center-to-center distance: ______
-    - Screw-hole diameter: ______
-    - Rear body width (ignore the flange): ______
-    - Rear body height (ignore the flange): ______
-    - Rear body depth, flange back to where the wires begin: ______
-    - USB-C metal opening width: ______
-    - USB-C metal opening height: ______
-    - Is the metal opening flush with the flange front, recessed, or sticking out?
-      Direction: ______   Amount: ______
+    - Flange overall width, left to right: **18.8 mm**
+    - Flange overall height, top to bottom: **5.2 mm**
+    - Flange thickness, front face to back face: **2.8 mm**
+    - Screw-hole center-to-center distance: **14 mm**
+    - Screw-hole diameter: **1.5 mm**
+    - Rear body width (ignore the flange): **10.5 mm**
+    - Rear body height (ignore the flange): **9.6 mm**
+    - Rear body depth, flange back to where the wires begin: **5.3 mm**
+    - USB-C metal opening width: **8.6 mm**
+    - USB-C metal opening height: **3 mm**
+
+    **Raised plastic collar and metal protrusion:**
+    - Raised plastic collar outer width: **10.5 mm**
+    - Raised plastic collar outer height: **5.2 mm**
+    - Raised plastic collar sticks out from flange front: **1.5 mm**
+    - Metal USB-C socket sticks out beyond the plastic collar: **2 mm**
+    - Total metal socket protrusion from flange front: **3.5 mm**
+
+    **Important:** The metal USB-C socket extends 2 mm beyond the raised plastic collar, not directly beyond the flange. The total forward projection is 1.5 + 2 = **3.5 mm**.
+
+    The flange will mount from inside the back shell; its screw heads and joint stay hidden inside the case.
 
     Also take one straight-on photo and one side photo next to the calipers. The
     flange will mount from inside the back shell; its screw heads and joint stay
