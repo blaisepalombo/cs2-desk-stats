@@ -47,13 +47,28 @@ uint32_t mediaPosition() {
   return media.durMs ? min(pos, media.durMs) : pos;
 }
 
+// Perform the app handoff in the same request that reports active music. This
+// avoids a timing gap after sleep/reconnect where Home could remain visible
+// until a touch or another heartbeat caused a later loop pass. CS2 keeps
+// priority while its post-match return window is still active.
+void autoSwitchToMediaIfReady() {
+  bool active = mediaConnected() && media.playing && media.title.length();
+  bool gameReturnPending = autoSwitched && app == APP_CS2;
+  if (!autoSwitch || !isStale() || gameReturnPending || !active || app == APP_MEDIA) return;
+  if (!autoSwitched) returnApp = app;
+  autoSwitched = true;
+  app = APP_MEDIA;
+  screen = SCR_APP;
+  menuOpen = false;
+  if (power != AWAKE) wakeScreen();
+  dirty = true;
+}
+
 void handleMediaPost() {
   if (!server.hasArg("plain")) { server.send(400, "text/plain", "no body"); return; }
   JsonDocument doc;
   if (deserializeJson(doc, server.arg("plain"))) { server.send(400, "text/plain", "bad json"); return; }
   if (!authToken.equals(doc["token"] | "")) { server.send(403, "text/plain", "bad token"); return; }
-  server.send(200, "text/plain", "ok");
-
   media.title   = doc["title"]  | "";
   media.artist  = doc["artist"] | "";
   media.album   = doc["album"]  | "";
@@ -69,7 +84,13 @@ void handleMediaPost() {
     media.posAt   = millis();
   }
   noteCompanion();
+  autoSwitchToMediaIfReady();
   if (app == APP_MEDIA || app == APP_HOME) dirty = true;
+  // The companion uses this acknowledgement to repair missing art even when
+  // the same song was already playing and Windows emits no fresh media event.
+  server.send(200, "application/json",
+              String("{\"ok\":true,\"needArt\":") +
+              (media.title.length() && !artValid ? "true" : "false") + "}");
 }
 
 void handleMediaArt() {
@@ -217,28 +238,28 @@ void drawMedia(TFT_eSPI* g) {
   // Progress bar and times
   uint32_t pos = mediaPosition();
   int fill = media.durMs ? (int)((uint64_t)288 * pos / media.durMs) : 0;
-  g->fillSmoothRoundRect(16, 169, 288, 4, 2, C_LINE, C_BG);
-  if (fill >= 4) g->fillSmoothRoundRect(16, 169, fill, 4, 2, C_APP_MEDIA, C_LINE);
-  g->fillSmoothCircle(16 + fill, 171, 4, C_TEXT, C_BG);
+  g->fillSmoothRoundRect(16, 166, 288, 4, 2, C_LINE, C_BG);
+  if (fill >= 4) g->fillSmoothRoundRect(16, 166, fill, 4, 2, C_APP_MEDIA, C_LINE);
+  g->fillSmoothCircle(16 + fill, 168, 4, C_TEXT, C_BG);
   useFont(g, FONT_LABEL);
-  drawText(g, clockTime(pos), 16, 189, C_DIM, C_BG, 1);
-  drawRight(g, clockTime(media.durMs), 304, 189, C_DIM, C_BG, 1);
+  drawText(g, clockTime(pos), 16, 184, C_DIM, C_BG, 1);
+  drawRight(g, clockTime(media.durMs), 304, 184, C_DIM, C_BG, 1);
 
   // Controls: previous, play/pause, next
-  line2(g, 90, 207, 90, 225, C_TEXT);
-  line2(g, 109, 207, 109, 225, C_TEXT);
-  line2(g, 109, 225, 94, 216, C_TEXT);
-  line2(g, 94, 216, 109, 207, C_TEXT);
-  line2(g, 211, 207, 211, 225, C_TEXT);
-  line2(g, 211, 225, 226, 216, C_TEXT);
-  line2(g, 226, 216, 211, 207, C_TEXT);
-  line2(g, 230, 207, 230, 225, C_TEXT);
-  iconRing(g, 160, 216, 20, C_APP_MEDIA);
+  line2(g, 90, 201, 90, 219, C_TEXT);
+  line2(g, 109, 201, 109, 219, C_TEXT);
+  line2(g, 109, 219, 94, 210, C_TEXT);
+  line2(g, 94, 210, 109, 201, C_TEXT);
+  line2(g, 211, 201, 211, 219, C_TEXT);
+  line2(g, 211, 219, 226, 210, C_TEXT);
+  line2(g, 226, 210, 211, 201, C_TEXT);
+  line2(g, 230, 201, 230, 219, C_TEXT);
+  iconRing(g, 160, 210, 20, C_APP_MEDIA);
   if (media.playing) {
-    g->fillRect(152, 208, 5, 16, C_APP_MEDIA);
-    g->fillRect(163, 208, 5, 16, C_APP_MEDIA);
+    g->fillRect(152, 202, 5, 16, C_APP_MEDIA);
+    g->fillRect(163, 202, 5, 16, C_APP_MEDIA);
   } else {
-    g->fillTriangle(155, 207, 155, 225, 170, 216, C_APP_MEDIA);
+    g->fillTriangle(155, 201, 155, 219, 170, 210, C_APP_MEDIA);
   }
 }
 

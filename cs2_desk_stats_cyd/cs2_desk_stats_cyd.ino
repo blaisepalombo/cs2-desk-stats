@@ -52,7 +52,7 @@
 #include "weather_icons.h"
 
 // ------------------------- Settings -------------------------
-const char*    FW_VERSION      = "1.17";           // shown on /status
+const char*    FW_VERSION      = "1.18";           // shown on /status
 const char*    SETUP_AP_NAME   = "deskpec-setup"; // Wi-Fi network the device makes on first boot
 String         authToken;                         // per-device key made on first boot (setup.ino); must match the .cfg
 const uint16_t GSI_PORT        = 3000;            // must match the .cfg file
@@ -454,6 +454,8 @@ void handleStatus() {
   out["sleepMinutes"] = sleepMinutes;
   out["idleAction"] = idleScreenOff ? "off" : "home";
   out["mediaConnected"] = mediaConnected();
+  out["mediaPlaying"] = media.playing;
+  out["mediaTitle"] = media.title;
   out["power"]      = power == AWAKE ? "awake" : (power == ASLEEP_AUTO ? "auto-off" : "manual-off");
   out["lastPacketMsAgo"] = lastPacket ? (long)(millis() - lastPacket) : -1L;
   out["freeHeap"]   = ESP.getFreeHeap();
@@ -1220,15 +1222,7 @@ void loop() {
     screen = SCR_APP;
     dirty = true;
   }
-  bool gameReturnPending = autoSwitched && app == APP_CS2;
-  if (autoSwitch && !gameActive && !gameReturnPending && mediaActive && app != APP_MEDIA) {
-    if (!autoSwitched) returnApp = app;
-    autoSwitched = true;
-    app = APP_MEDIA;
-    screen = SCR_APP;
-    dirty = true;
-    if (power != AWAKE) wakeScreen();
-  }
+  autoSwitchToMediaIfReady();
   if (autoSwitched && app == APP_MEDIA && !mediaActive && mediaInactiveSince &&
       now - mediaInactiveSince > MEDIA_RETURN_MS) {
     app = returnApp;

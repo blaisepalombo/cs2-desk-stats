@@ -2,6 +2,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Net.Http.Json;
 using System.Text;
+using System.Text.Json;
 using Windows.Media.Control;
 
 namespace DeskStatsCompanion;
@@ -282,8 +283,21 @@ public sealed class MediaBridge
         };
         var json = new StringContent(System.Text.Json.JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
         var res = await http.PostAsync($"{Device.BaseUrl}/media", json, ct);
+        string responseText = await res.Content.ReadAsStringAsync(ct);
         if (!res.IsSuccessStatusCode)
-            throw new HttpRequestException($"/media answered {(int)res.StatusCode}: {await res.Content.ReadAsStringAsync(ct)}");
+            throw new HttpRequestException($"/media answered {(int)res.StatusCode}: {responseText}");
+
+        // Newer firmware tells us when its album-art buffer is empty. This makes
+        // opening Media during an already-playing song repair the cover even if
+        // Windows has not raised another properties-changed event. Old firmware
+        // answers plain "ok", so parsing is deliberately best-effort.
+        bool deviceNeedsArt = false;
+        try
+        {
+            using var ack = JsonDocument.Parse(responseText);
+            deviceNeedsArt = ack.RootElement.TryGetProperty("needArt", out var need) && need.GetBoolean();
+        }
+        catch (JsonException) { }
 
         string status = title.Length == 0 ? "Nothing playing" : $"{(playing ? "Playing" : "Paused")}: {artist} - {title}";
         bool mediaChanged = status != NowPlaying || title != MediaTitle || artist != MediaArtist ||
@@ -302,11 +316,13 @@ public sealed class MediaBridge
         if (artKey != artTrack) { artTrack = artKey; artTrackSince = DateTime.Now; lastArtHash = 0; }
         bool propsEvent = Interlocked.Exchange(ref propsChanged, 0) == 1;
         bool settling = DateTime.Now - artTrackSince < ArtSettleWindow;
-        if (title.Length > 0 && props?.Thumbnail != null && (propsEvent || settling || lastArtHash == 0))
+        if (title.Length > 0 && props?.Thumbnail != null &&
+            (deviceNeedsArt || propsEvent || settling || lastArtHash == 0))
         {
             byte[]? pixels = await ArtAsync(props.Thumbnail);
             ulong hash = pixels == null ? 0 : Fingerprint(pixels);
-            if (pixels != null && hash != lastArtHash && await SendArtAsync(pixels, ct)) lastArtHash = hash;
+            if (pixels != null && (deviceNeedsArt || hash != lastArtHash) && await SendArtAsync(pixels, ct))
+                lastArtHash = hash;
         }
     }
 
