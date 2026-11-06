@@ -52,7 +52,7 @@
 #include "weather_icons.h"
 
 // ------------------------- Settings -------------------------
-const char*    FW_VERSION      = "1.19";           // shown on /status
+const char*    FW_VERSION      = "1.20";           // shown on /status
 const char*    SETUP_AP_NAME   = "deskpec-setup"; // Wi-Fi network the device makes on first boot
 String         authToken;                         // per-device key made on first boot (setup.ino); must match the .cfg
 const uint16_t GSI_PORT        = 3000;            // must match the .cfg file
@@ -210,6 +210,7 @@ bool     dirty = true;
 bool     wasEffect = false;
 bool     wasStale = true;
 bool     menuOpen = false;
+bool     testFrame = false;   // GET /testframe: white line on the outermost pixels, for measuring the picture area
 uint32_t menuOpenedAt = 0;
 const uint8_t* loadedFont = nullptr;
 
@@ -1022,7 +1023,10 @@ void drawBigView(TFT_eSPI* g) {
 }
 
 void drawFrame(TFT_eSPI* g) {
-  if (menuOpen) {
+  if (testFrame) {
+    g->fillRect(0, 0, W, H, TFT_BLACK);
+    g->drawRect(0, 0, W, H, TFT_WHITE);
+  } else if (menuOpen) {
     drawMenu(g);
   } else if (screen == SCR_PICKER) {
     drawPicker(g);
@@ -1103,6 +1107,7 @@ void onMenuTap(int x, int y) {
 }
 
 void onTap(int x, int y) {
+  if (testFrame)               { testFrame = false; dirty = true; return; }
   if (menuOpen)                { onMenuTap(x, y); return; }
   if (screen == SCR_PICKER)    { onPickerTap(x, y); return; }
   if (screen == SCR_SETTINGS)  { onSettingsTap(x, y); return; }
@@ -1232,6 +1237,13 @@ void setup() {
   server.on("/status", HTTP_GET, handleStatus);
   server.on("/settings", HTTP_POST, handleDeviceSettings);
   server.on("/discover", HTTP_GET, handleDiscoverHttp);
+  server.on("/testframe", HTTP_GET, [] {   // ?token=...&on=0 to close (or tap the screen)
+    if (server.arg("token") != authToken) { server.send(403, "text/plain", "bad token"); return; }
+    testFrame = server.arg("on") != "0";
+    if (testFrame) wakeScreen();
+    dirty = true;
+    server.send(200, "text/plain", testFrame ? "frame on" : "frame off");
+  });
   server.on("/media", HTTP_POST, handleMediaPost);
   server.on("/media/cmd", HTTP_GET, handleMediaCmd);
   server.on("/media/art", HTTP_POST, handleMediaArt);
@@ -1299,6 +1311,7 @@ void loop() {
   }
 
   // ---- Configurable idle behavior; loss of the PC heartbeat always turns it off ----
+  if (testFrame) lastActivity = now;   // keep the measuring frame lit
   uint32_t sleepMs = (uint32_t)sleepMinutes * 60000UL;
   if (power == AWAKE && !menuOpen && screen == SCR_APP && sleepMs && !busy && now - lastActivity > sleepMs) {
     if (idleScreenOff) {
