@@ -6,7 +6,8 @@
 | USB-C power socket **with red/black wires already attached** ("USB-C female 2-pin power connector with leads"), **with 5.1k CC resistors** / "works with C-to-C" | 1 | Easiest: only the two P1 joints to solder. Without the CC resistors, USB-C to USB-C chargers won't turn on. The case's holder gets fitted to the exact socket you buy (measure it) |
 | *or:* bare USB-C power breakout board + 26-28 AWG red/black wire, ~8 cm each | 1 | Same thing, but 4 solder joints (2 on the breakout, 2 on P1) |
 | Soldering iron + rosin-core solder, multimeter | tools | Harbor Freight basics are fine; the multimeter confirms VIN/GND before powering up |
-| M2.5 x 5 mm self-tapping screws, pan head | 4 | Board to front panel, from behind (6 mm is too long) |
+| M2.3 x 5 mm self-tapping screws, pan head (Taiss 888pcs kit, B0GY2HSQDP) | 4 | Board to front plate posts (1.9 mm pilot holes), from behind |
+| M1.7 x 8 mm self-tapping screws, pan head (same kit) | 2 | USB-C socket flange to the pillar wall, from outside (1.9 mm wall holes) |
 | 1" steel fender washers | 2 to 4 | Weight, in the two floor pockets |
 | Rubber feet, about 10 mm | 4 | Stick into the recesses underneath |
 | Gray speaker-grille fabric + spray adhesive | | Wraps both printed parts |

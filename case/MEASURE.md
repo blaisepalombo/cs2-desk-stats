@@ -41,11 +41,11 @@ Write each number next to its line and send them back; each one maps to a settin
 
     - Flange overall width, left to right: **18.8 mm**
     - Flange overall height, top to bottom: **5.2 mm**
-    - Flange thickness, front face to back face: **2.8 mm**
+    - Flange thickness, front face to back face: **3.0 mm** (rechecked 2026-11-06; first reading was 2.8)
     - Screw-hole center-to-center distance: **14 mm**
     - Screw-hole diameter: **1.5 mm**
     - Rear body width (ignore the flange): **10.5 mm**
-    - Rear body height (ignore the flange): **9.6 mm**
+    - Rear body height (ignore the flange): **5.2 mm** (rechecked 2026-11-06, same as the flange; the old 9.6 was wrong)
     - Rear body depth, flange back to where the wires begin: **5.3 mm**
     - USB-C metal opening width: **8.6 mm**
     - USB-C metal opening height: **3 mm**
