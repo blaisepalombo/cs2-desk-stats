@@ -40,8 +40,11 @@ enum Tile { TILE_CS2, TILE_MEDIA, TILE_HOME, TILE_SETTINGS, TILE_FREE2, TILE_FRE
 
 const int SLEEP_CHOICES[5] = {2, 5, 10, 30, 0};  // minutes, 0 = never
 
+extern int clockOffsetMinutes;  // home.ino
+
 void loadPrefs() {
   prefs.begin("deskstats", true);
+  clockOffsetMinutes = prefs.getInt("utcoff", 0);  // last offset from Windows, so the clock is right before the PC is on
   app          = (App)prefs.getUChar("app", APP_HOME);
   bool homeV1  = prefs.getBool("homev1", false);
   autoSwitch   = prefs.getBool("auto", false);

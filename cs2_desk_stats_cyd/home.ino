@@ -76,7 +76,16 @@ void updateWeather(JsonVariantConst w) {
 }
 
 void updateHomeState(JsonDocument& doc) {
-  if (doc["utcOffsetMinutes"].is<int>()) clockOffsetMinutes = doc["utcOffsetMinutes"].as<int>();
+  if (doc["utcOffsetMinutes"].is<int>()) {
+    int offset = doc["utcOffsetMinutes"].as<int>();
+    if (offset != clockOffsetMinutes) {  // only write flash when it changes (DST, travel)
+      clockOffsetMinutes = offset;
+      prefs.begin("deskstats", false);
+      prefs.putInt("utcoff", offset);
+      prefs.end();
+      if (app == APP_HOME) dirty = true;
+    }
+  }
   weatherSetupNeeded = doc["weatherSetup"] | weatherSetupNeeded;
   if (!(doc["weatherEnabled"] | true)) {
     weather.valid = false;
