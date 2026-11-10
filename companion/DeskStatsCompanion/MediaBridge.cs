@@ -86,8 +86,8 @@ public sealed class MediaBridge
             }
 
             await Task.WhenAll(ReportLoopAsync(ct), CommandLoopAsync(ct), ArtLoopAsync(ct));
+            DeviceStatus = null;  // clear the status first so the UI never sees a status without a device
             Device = null;  // lost the device; look for it again
-            DeviceStatus = null;
             StatusChanged?.Invoke();
         }
     }
@@ -143,10 +143,13 @@ public sealed class MediaBridge
 
     public async Task RefreshDeviceStatusAsync(CancellationToken ct)
     {
-        if (Device == null) return;
+        var device = Device;
+        if (device == null) return;
         try
         {
-            DeviceStatus = await http.GetFromJsonAsync<DeviceRuntimeStatus>($"{Device.BaseUrl}/status", ct);
+            var status = await http.GetFromJsonAsync<DeviceRuntimeStatus>($"{device.BaseUrl}/status", ct);
+            if (Device != device) return;  // the display was lost or replaced while we waited
+            DeviceStatus = status;
             StatusChanged?.Invoke();
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
@@ -158,12 +161,13 @@ public sealed class MediaBridge
     public async Task<bool> SetDeviceSettingsAsync(bool autoSwitch, int sleepMinutes, string idleAction,
         string theme, CancellationToken ct)
     {
-        if (Device == null) return false;
-        var body = new { token = Device.Token, autoSwitch, sleepMinutes, idleAction, theme };
+        var device = Device;  // can be cleared by the background loop at any moment
+        if (device == null) return false;
+        var body = new { token = device.Token, autoSwitch, sleepMinutes, idleAction, theme };
         var json = new StringContent(System.Text.Json.JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
         try
         {
-            using var response = await http.PostAsync($"{Device.BaseUrl}/settings", json, ct);
+            using var response = await http.PostAsync($"{device.BaseUrl}/settings", json, ct);
             if (!response.IsSuccessStatusCode)
             {
                 Log.Write($"Settings update answered {(int)response.StatusCode}: {await response.Content.ReadAsStringAsync(ct)}");

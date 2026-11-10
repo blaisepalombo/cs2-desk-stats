@@ -347,7 +347,9 @@ public sealed class DashboardForm : Form
     void UpdateStatus()
     {
         var device = bridge.Device;
-        var status = bridge.DeviceStatus;
+        // The bridge updates these on a background thread; a status without a device is stale
+        // (e.g. the display just rebooted), so treat it as no status.
+        var status = device == null ? null : bridge.DeviceStatus;
         if (!themeChangePending && status != null)
         {
             string deviceTheme = status.Theme == "dashboard90" ? "dashboard90" : "classic";
@@ -403,7 +405,7 @@ public sealed class DashboardForm : Form
             deviceName.Text = device?.Host ?? device?.Ip ?? "NOT CONNECTED";
             deviceName.ForeColor = GreenText;
             deviceDetail.Text = status == null ? "Waiting for the display"
-                : $"FIRMWARE {status.Version} · {device!.Ip}";
+                : $"FIRMWARE {status.Version} · {device?.Ip}";
             deviceDetail.ForeColor = GreenDim;
             footerStatus.Text = device == null ? "● DISPLAY OFFLINE" : "● ALL SYSTEMS NORMAL";
             footerStatus.ForeColor = device == null ? Amber : Green;
