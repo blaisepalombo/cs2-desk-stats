@@ -50,6 +50,8 @@ public sealed class DashboardForm : Form
     readonly DashboardChoice idleActionChoice = new();
     readonly DashboardChoice sleepChoice = new();
     readonly DashboardChoice themeChoice = new();
+    readonly DashboardChoice brightnessChoice = new();
+    readonly DashboardChoice toneChoice = new();
     readonly PhosphorButton locationButton = new("UPDATE");
     readonly PhosphorButton reconnectButton = new("RECONNECT");
     readonly System.Windows.Forms.Timer refreshTimer = new() { Interval = 5000 };
@@ -65,7 +67,7 @@ public sealed class DashboardForm : Form
         SetPalette(AppSettings.Theme);
         Text = "deskpec";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        ClientSize = new Size(1000, 675);
+        ClientSize = new Size(1000, 700);
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
@@ -80,12 +82,18 @@ public sealed class DashboardForm : Form
         sleepChoice.Size = new Size(122, 34);
         themeChoice.SetChoices(["Classic", "90s dashboard"]);
         themeChoice.Size = new Size(148, 34);
+        brightnessChoice.SetChoices(["100%", "80%", "60%", "40%", "25%"]);
+        brightnessChoice.Size = new Size(122, 34);
+        toneChoice.SetChoices(["Neutral", "Warm", "Cool"]);
+        toneChoice.Size = new Size(122, 34);
 
         BuildDashboard();
 
         autoSwitch.CheckedChanged += async (_, _) => await ApplyDeviceSettingsAsync();
         idleActionChoice.SelectedValueChanged += async (_, _) => await ApplyDeviceSettingsAsync();
         sleepChoice.SelectedValueChanged += async (_, _) => await ApplyDeviceSettingsAsync();
+        brightnessChoice.SelectedValueChanged += async (_, _) => await ApplyDeviceSettingsAsync();
+        toneChoice.SelectedValueChanged += async (_, _) => await ApplyDeviceSettingsAsync();
         themeChoice.SelectedValueChanged += async (_, _) =>
         {
             if (suppressChanges) return;
@@ -188,7 +196,7 @@ public sealed class DashboardForm : Form
         SetLabelStyle(footerStatus, 9F);
         SetLabelStyle(deviceName, 10F);
         SetLabelStyle(deviceDetail, 8.5F);
-        foreach (DashboardChoice choice in new[] { idleActionChoice, sleepChoice, themeChoice }) choice.ApplyTheme();
+        foreach (DashboardChoice choice in new[] { idleActionChoice, sleepChoice, themeChoice, brightnessChoice, toneChoice }) choice.ApplyTheme();
         foreach (DashboardToggle toggle in new[] { autoSwitch, weatherToggle, startupToggle }) toggle.ApplyTheme();
         foreach (PhosphorButton button in new[] { locationButton, reconnectButton }) button.ApplyTheme();
         mediaLamp.ApplyTheme();
@@ -259,8 +267,8 @@ public sealed class DashboardForm : Form
         };
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 64));
-        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 36));
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 57));
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 43));
 
         var display = new DashboardSection("DISPLAY BEHAVIOR");
         display.AddRow("Auto-switch", "Open the current game or media app automatically.", autoSwitch);
@@ -274,12 +282,14 @@ public sealed class DashboardForm : Form
         home.AddRow("Display theme", "Change the app and every display screen.", themeChoice);
         grid.Controls.Add(home, 1, 0);
 
-        var windows = new DashboardSection("WINDOWS");
-        windows.AddRow("Start with Windows", "Keep games, media, and weather ready.", startupToggle);
-        grid.Controls.Add(windows, 0, 1);
+        var screen = new DashboardSection("SCREEN");
+        screen.AddRow("Brightness", "How bright the display's screen is.", brightnessChoice);
+        screen.AddRow("Color tone", "Warmer or cooler colors on every screen.", toneChoice);
+        grid.Controls.Add(screen, 0, 1);
 
         var device = new DashboardSection("DEVICE");
         device.AddRow(deviceName, deviceDetail, reconnectButton);
+        device.AddRow("Start with Windows", "Keep games, media, and weather ready.", startupToggle);
         grid.Controls.Add(device, 1, 1);
         return grid;
     }
@@ -391,12 +401,16 @@ public sealed class DashboardForm : Form
             idleActionChoice.Enabled = status != null;
             sleepChoice.Enabled = status != null;
             themeChoice.Enabled = status != null;
+            brightnessChoice.Enabled = status != null;
+            toneChoice.Enabled = status != null;
             if (status != null)
             {
                 autoSwitch.Checked = status.AutoSwitch;
                 idleActionChoice.SelectedValue = status.IdleAction == "off" ? "Turn screen off" : "Show Home";
                 sleepChoice.SelectedValue = status.SleepMinutes == 0 ? "Never" : $"{status.SleepMinutes} minutes";
                 themeChoice.SelectedValue = status.Theme == "dashboard90" ? "90s dashboard" : "Classic";
+                brightnessChoice.SelectedValue = BrightnessLabel(status.Brightness);
+                toneChoice.SelectedValue = status.Tone == "warm" ? "Warm" : status.Tone == "cool" ? "Cool" : "Neutral";
             }
             idleActionChoice.Enabled = status != null && sleepChoice.SelectedValue != "Never";
             weatherToggle.Checked = bridge.Weather.Enabled;
@@ -411,6 +425,13 @@ public sealed class DashboardForm : Form
             footerStatus.ForeColor = device == null ? Amber : Green;
         }
         finally { suppressChanges = false; }
+    }
+
+    // Snaps the device's brightness to the nearest choice in the list
+    static string BrightnessLabel(int value)
+    {
+        int[] steps = [100, 80, 60, 40, 25];
+        return $"{steps.OrderBy(step => Math.Abs(step - value)).First()}%";
     }
 
     static void SetStatus(Label label, string text, Color color)
@@ -445,7 +466,10 @@ public sealed class DashboardForm : Form
         string idleAction = idleActionChoice.SelectedValue == "Turn screen off" ? "off" : "home";
         string theme = themeChoice.SelectedValue == "90s dashboard" ? "dashboard90" : "classic";
         idleActionChoice.Enabled = sleep != 0;
-        bool ok = await bridge.SetDeviceSettingsAsync(autoSwitch.Checked, sleep, idleAction, theme, CancellationToken.None);
+        int brightness = int.TryParse(brightnessChoice.SelectedValue?.TrimEnd('%'), out int pct) ? pct : 100;
+        string tone = (toneChoice.SelectedValue ?? "Neutral").ToLowerInvariant();
+        bool ok = await bridge.SetDeviceSettingsAsync(autoSwitch.Checked, sleep, idleAction, theme, brightness, tone,
+            CancellationToken.None);
         if (!ok)
         {
             footerStatus.Text = "● COULD NOT UPDATE DISPLAY";

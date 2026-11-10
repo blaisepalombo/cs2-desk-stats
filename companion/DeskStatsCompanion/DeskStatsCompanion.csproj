@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -13,7 +13,7 @@
     <Product>deskpec</Product>
     <Description>Windows companion for the deskpec desk display</Description>
     <Company>deskpec</Company>
-    <Version>0.4.1</Version>
+    <Version>0.5.0</Version>
     <ApplicationIcon>deskpec.ico</ApplicationIcon>
   </PropertyGroup>
 

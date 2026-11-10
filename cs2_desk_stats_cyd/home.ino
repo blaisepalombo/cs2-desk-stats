@@ -166,8 +166,8 @@ void drawHome(TFT_eSPI* g) {
   }
 
   if (!weather.valid) {
-    useFont(g, FONT_CAPTION);
-    drawCentered(g, deskDateLong(), W / 2, 220, C_DIM, C_BG, 1.5f);
+    useFont(g, FONT_TAKELABEL);  // 22 px: the 13 px caption was too small to read from a chair
+    drawCentered(g, deskDateLong(), W / 2, 222, C_DIM, C_BG, 2);
     return;
   }
 

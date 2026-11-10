@@ -1,7 +1,17 @@
 // ------------------------- Apps: picker, settings, saved preferences -------------------------
 // Hold the screen -> APPS opens the picker. Tiles: CS2, MEDIA, SETTINGS and three free slots for future apps.
 
+// Color tone from the companion: scales R/G/B (percent) before packing to 565.
+uint16_t tonedRGB(int r, int g, int b) {
+  static const uint8_t TONE[3][3] = {{100, 100, 100}, {100, 92, 78}, {86, 95, 100}};
+  const uint8_t* k = TONE[constrain(colorTone, 0, 2)];
+  return RGB(r * k[0] / 100, g * k[1] / 100, b * k[2] / 100);
+}
+
 // Every screen reads this palette. The companion can switch it without a reboot.
+#pragma push_macro("RGB")
+#undef RGB
+#define RGB(r, g, b) tonedRGB(r, g, b)
 void applyUiTheme() {
   C_BG = RGB(0, 0, 0);
   if (uiTheme == THEME_DASH90) {
@@ -32,6 +42,7 @@ void applyUiTheme() {
     C_MEDIA_DIM = RGB(126, 133, 129); C_MEDIA_LINE = RGB(38, 44, 41); C_ARTBOX = RGB(24, 29, 27);
   }
 }
+#pragma pop_macro("RGB")
 
 const int TILE_X[3] = {16, 114, 212};
 const int TILE_Y[2] = {52, 144};
@@ -51,6 +62,8 @@ void loadPrefs() {
   sleepMinutes = prefs.getUChar("sleep", 5);
   idleScreenOff = prefs.getBool("idleoff", false);
   uiTheme      = (UiTheme)prefs.getUChar("theme", THEME_CLASSIC);
+  brightness   = prefs.getUChar("bright", 100);
+  colorTone    = prefs.getUChar("tone", 0);
   authToken    = prefs.getString("token", "");
   goodIp       = prefs.getString("goodip", "");
   companionSeen = prefs.getBool("pcseen", false);
@@ -83,6 +96,8 @@ void savePrefs() {
   prefs.putUChar("sleep", sleepMinutes);
   prefs.putBool("idleoff", idleScreenOff);
   prefs.putUChar("theme", uiTheme);
+  prefs.putUChar("bright", brightness);
+  prefs.putUChar("tone", colorTone);
   prefs.end();
 }
 

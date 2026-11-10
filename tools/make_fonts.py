@@ -39,7 +39,7 @@ FONTS = [
     ("FONT_TAKE",      BOLD, 120, DIGITS + ":"),
     ("FONT_RESULT",    BOLD, 48,  "WINLOSTE: " + DIGITS),
     ("FONT_ACE",       BOLD, 104, "ACE"),
-    ("FONT_TAKELABEL", BOLD, 22,  UPPER + LOWER + DIGITS + " -"),
+    ("FONT_TAKELABEL", BOLD, 22,  UPPER + LOWER + DIGITS + " -·"),
     ("FONT_CAPTION",   SEMI, 13,  UPPER + DIGITS + " ·"),
     ("FONT_TITLE",     BOLD, 22,  TEXT),
     ("FONT_ARTIST",    SEMI, 13,  TEXT),
@@ -60,7 +60,7 @@ THEME_FONTS = [
     ("Q_TAKE",      QUANTICO_BOLD, 82, DIGITS + ":"),
     ("Q_RESULT",    QUANTICO_BOLD, 36, "WINLOSTE: " + DIGITS),
     ("Q_ACE",       QUANTICO_BOLD, 72, "ACE"),
-    ("Q_TAKELABEL", QUANTICO_BOLD, 18, UPPER + DIGITS + " -&'.,:/!?()"),
+    ("Q_TAKELABEL", QUANTICO_BOLD, 18, UPPER + DIGITS + " -&'.,:/!?()·"),
 ]
 
 

@@ -52,7 +52,7 @@
 #include "weather_icons.h"
 
 // ------------------------- Settings -------------------------
-const char*    FW_VERSION      = "1.21";           // shown on /status
+const char*    FW_VERSION      = "1.22";           // shown on /status
 const char*    SETUP_AP_NAME   = "deskpec-setup"; // Wi-Fi network the device makes on first boot
 String         authToken;                         // per-device key made on first boot (setup.ino); must match the .cfg
 const uint16_t GSI_PORT        = 3000;            // must match the .cfg file
@@ -96,6 +96,7 @@ const int      STREAK_STEP     = 5;     // show a streak screen every 5 kills wi
 
 // ------------------------- Colors (RGB565) -------------------------
 // Muted palette on true black (the TN panel keeps black black at any angle)
+#define BL_PWM_CH 7  // LEDC channel for the backlight
 #define RGB(r, g, b) (uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3))
 uint16_t C_BG, C_TEXT, C_DIM, C_LINE, C_KILL, C_KILL_HI, C_DEATH, C_DEATH_HI;
 uint16_t C_CT, C_T, C_AMBER, C_GOLD, C_STREAKBG, C_STREAKTX, C_RAY;
@@ -186,6 +187,8 @@ bool     autoSwitch = false;   // follow an active game or playing media, then g
 int      sleepMinutes = 5;     // 0 = never
 bool     idleScreenOff = false; // false = return Home, true = turn the display off
 UiTheme  uiTheme = THEME_CLASSIC;
+int      brightness = 100;     // backlight percent, 10..100 (set from the companion)
+int      colorTone = 0;        // 0 neutral, 1 warm, 2 cool; tints the whole palette
 App      returnApp = APP_HOME; // where auto-switch goes back to
 bool     autoSwitched = false;
 bool     wasMediaActive = false;
@@ -242,9 +245,16 @@ void ledPulse(bool r, bool g, bool b, uint32_t ms) {
   setLed(r, g, b);
 }
 
+// PWM backlight. Attached on every call because tft.init() resets the pin to plain GPIO.
+// Squared curve so the slider feels even (the eye sees low duty cycles as brighter).
 void setBacklight(bool on) {
 #ifdef TFT_BL
-  digitalWrite(TFT_BL, on ? TFT_BACKLIGHT_ON : !TFT_BACKLIGHT_ON);
+  static bool pwmReady = false;
+  if (!pwmReady) { ledcSetup(BL_PWM_CH, 5000, 8); pwmReady = true; }
+  ledcAttachPin(TFT_BL, BL_PWM_CH);
+  int pct = constrain(brightness, 10, 100);
+  int duty = on ? max(4, (pct * pct * 255) / 10000) : 0;
+  ledcWrite(BL_PWM_CH, TFT_BACKLIGHT_ON ? duty : 255 - duty);
 #endif
 }
 
@@ -447,6 +457,8 @@ void handleStatus() {
   out["sleepMinutes"] = sleepMinutes;
   out["idleAction"] = idleScreenOff ? "off" : "home";
   out["theme"]      = uiTheme == THEME_DASH90 ? "dashboard90" : "classic";
+  out["brightness"] = brightness;
+  out["tone"]       = colorTone == 1 ? "warm" : (colorTone == 2 ? "cool" : "neutral");
   out["mediaConnected"] = mediaConnected();
   out["mediaPlaying"] = media.playing;
   out["mediaTitle"] = media.title;
@@ -492,9 +504,21 @@ void handleDeviceSettings() {
       return;
     }
     uiTheme = requested == "dashboard90" ? THEME_DASH90 : THEME_CLASSIC;
-    applyUiTheme();
-    edgeColor = C_KILL;
   }
+  if (!doc["tone"].isNull()) {
+    String requested = doc["tone"].as<String>();
+    if (requested != "neutral" && requested != "warm" && requested != "cool") {
+      server.send(400, "text/plain", "bad tone");
+      return;
+    }
+    colorTone = requested == "warm" ? 1 : (requested == "cool" ? 2 : 0);
+  }
+  if (!doc["brightness"].isNull()) {
+    brightness = constrain(doc["brightness"].as<int>(), 10, 100);
+    if (power == AWAKE) setBacklight(true);
+  }
+  applyUiTheme();
+  edgeColor = C_KILL;
   savePrefs();
   dirty = true;
   server.send(200, "application/json", "{\"ok\":true}");
@@ -1193,8 +1217,8 @@ void setup() {
 #ifdef TFT_BL
   pinMode(TFT_BL, OUTPUT);
 #endif
-  setBacklight(true);
   loadPrefs();
+  setBacklight(true);  // after loadPrefs so the saved brightness applies
 
   touchSPI.begin(XPT2046_CLK, XPT2046_MISO, XPT2046_MOSI, XPT2046_CS);
   ts.begin(touchSPI);
