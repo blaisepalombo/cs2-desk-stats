@@ -1,6 +1,12 @@
-# CS2 Desk Stats — CYD version
+# deskpec — CYD firmware
 
-A standalone desk display that shows your live Counter-Strike 2 kills, deaths, assists, K/D, round kills and health. It uses CS2's official Game State Integration, so it works on any server and never touches game memory. **No soldering needed.**
+A small desk display: a clock with local weather, a media player with album art and play/pause/next/previous for whatever's playing on your PC, and live Counter-Strike 2 stats when you're in a match. Think of it as a tiny second screen that takes up less space than a monitor. CS2 stats come from the game's official Game State Integration, so they work on any server and never touch game memory. **No soldering needed.**
+
+## What it shows
+- **Home:** big clock, date and (optionally) local weather. The PC companion supplies the time zone and weather.
+- **Media:** song, artist, album art, progress and controls for the PC's current player (Spotify, browsers, etc.), via the companion.
+- **CS2:** kills, deaths, assists, K/D, health, cash, round kills, plus ACE/MVP/streak screens and an end-of-match recap.
+- **Settings (in the companion):** theme (Classic / 90s Dashboard), brightness, color tone (neutral/warm/cool), screen sleep, auto-switch to CS2 when a match starts.
 
 ## Parts
 - ESP32-2432S028R "Cheap Yellow Display" (2.8" touchscreen, about $10–25)
@@ -16,7 +22,9 @@ A standalone desk display that shows your live Counter-Strike 2 kills, deaths, a
 ## 2. Flash and connect
 1. Upload the sketch. (If upload stalls at "Connecting...", hold the **BOOT** button on the back until it starts.)
 2. On first boot the device creates a Wi-Fi network called **deskpec-setup**. Join it from your phone and choose your home Wi-Fi.
-3. The screen then shows its address, e.g. `http://192.168.1.50:3000`.
+3. The screen then shows its address, e.g. `http://deskpec-1a2b.local` (or its IP).
+
+After the first USB upload, firmware updates go over Wi-Fi (see the repo notes).
 
 Tip: give the device a fixed IP in your router settings (DHCP reservation) so the address never changes.
 
@@ -31,10 +39,11 @@ Tip: give the device a fixed IP in your router settings (DHCP reservation) so th
 If the address on the waiting screen turns amber, the router gave the display a new address: download the config again.
 
 ## Using it
-- **Tap the screen** to switch between the full stats view and a big kills/deaths view.
-- **Hold the screen for 1 second** to open the menu: switch view, turn the screen off, or close.
+- **Hold the screen for 1 second → APPS** to pick Home, Media, CS2 or Settings.
+- **Tap the screen** (in CS2) to switch between the full stats view and a big kills/deaths view.
+- **Hold the screen for 1 second** to open the menu: apps, switch view, turn the screen off, or close.
 - **Screen off?** Tap anywhere to wake it.
-- **Auto on/off:** the screen turns itself off after 5 minutes without a match and wakes on its own when a match starts. If you turned it off from the menu, it stays off for the rest of that match and wakes again for your next one. Change the timing with `SLEEP_AFTER_MS` at the top of the sketch.
+- **Auto on/off:** the screen turns itself off after 5 minutes without a match and wakes on its own when a match starts. If you turned it off from the menu, it stays off for the rest of that match and wakes again for your next one. Change the timing in Settings (2/5/10/30 min or never) or in the companion.
 - **Taps landing in the wrong spot on the menu?** Adjust the `TOUCH_X_MIN` / `TOUCH_X_MAX` / `TOUCH_Y_MIN` / `TOUCH_Y_MAX` values at the top of the sketch.
 - The screen edge and the on-board LED flash **green on a kill** and **red on a death**; a flashbang shows a **flashbang screen**.
 - An **ACE** (5 kills in one round) gets its own gold screen; in Deathmatch and Arms Race, every **5-kill streak** gets an amber screen. Tap to skip.
